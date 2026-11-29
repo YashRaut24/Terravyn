@@ -1,0 +1,78 @@
+{
+  "data_status": "synthetic_mock",
+  "notice": "All competitor names and descriptions below are fictional placeholders for development and testing. They are not verified companies or market research.",
+  "competitors": [
+    {
+      "region": "North America",
+      "name": "Mock Market North A",
+      "segment": "general",
+      "positioning": "Illustrative value-focused incumbent",
+      "price_band": "mid",
+      "channels": ["online marketplace", "retail"],
+      "differentiator": "Placeholder for broad distribution"
+    },
+    {
+      "region": "North America",
+      "name": "Mock Market North B",
+      "segment": "premium",
+      "positioning": "Illustrative premium specialist",
+      "price_band": "high",
+      "channels": ["direct-to-consumer", "specialty retail"],
+      "differentiator": "Placeholder for premium service"
+    },
+    {
+      "region": "Western Europe",
+      "name": "Mock Market West A",
+      "segment": "general",
+      "positioning": "Illustrative established regional brand",
+      "price_band": "mid",
+      "channels": ["online marketplace", "retail"],
+      "differentiator": "Placeholder for local availability"
+    },
+    {
+      "region": "Western Europe",
+      "name": "Mock Market West B",
+      "segment": "budget",
+      "positioning": "Illustrative low-cost alternative",
+      "price_band": "low",
+      "channels": ["online marketplace"],
+      "differentiator": "Placeholder for competitive pricing"
+    },
+    {
+      "region": "South Asia",
+      "name": "Mock Market South A",
+      "segment": "general",
+      "positioning": "Illustrative mass-market provider",
+      "price_band": "low",
+      "channels": ["local retail", "online marketplace"],
+      "differentiator": "Placeholder for broad reach"
+    },
+    {
+      "region": "South Asia",
+      "name": "Mock Market South B",
+      "segment": "premium",
+      "positioning": "Illustrative niche specialist",
+      "price_band": "high",
+      "channels": ["direct-to-consumer", "specialty retail"],
+      "differentiator": "Placeholder for specialist offerings"
+    },
+    {
+      "region": "Southeast Asia",
+      "name": "Mock Market East A",
+      "segment": "general",
+      "positioning": "Illustrative digital-first provider",
+      "price_band": "mid",
+      "channels": ["online marketplace", "social commerce"],
+      "differentiator": "Placeholder for digital distribution"
+    },
+    {
+      "region": "Southeast Asia",
+      "name": "Mock Market East B",
+      "segment": "budget",
+      "positioning": "Illustrative budget provider",
+      "price_band": "low",
+      "channels": ["local retail", "online marketplace"],
+      "differentiator": "Placeholder for accessible pricing"
+    }
+  ]
+}

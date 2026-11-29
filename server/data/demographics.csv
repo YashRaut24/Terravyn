@@ -1,0 +1,5 @@
+region,population_millions,urban_population_pct,median_age_years,internet_penetration_pct,gdp_per_capita_usd,data_status
+North America,380,82.0,39.0,92.0,65000,synthetic_mock
+Western Europe,200,76.0,43.0,90.0,48000,synthetic_mock
+South Asia,1900,36.0,28.0,55.0,3000,synthetic_mock
+Southeast Asia,700,51.0,31.0,75.0,12000,synthetic_mock

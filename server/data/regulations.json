@@ -1,0 +1,62 @@
+{
+  "data_status": "synthetic_mock",
+  "notice": "This file contains generic testing placeholders, not legal advice or verified regulatory requirements. Research current official sources and qualified counsel before making market-entry decisions.",
+  "checks": [
+    {
+      "region": "North America",
+      "topic": "consumer_privacy",
+      "summary": "Check applicable national, state, provincial, and sector-specific privacy requirements.",
+      "status": "verification_required",
+      "source_url": null
+    },
+    {
+      "region": "North America",
+      "topic": "product_safety_and_labeling",
+      "summary": "Check product-specific safety, certification, and labeling requirements in each target jurisdiction.",
+      "status": "verification_required",
+      "source_url": null
+    },
+    {
+      "region": "Western Europe",
+      "topic": "consumer_privacy",
+      "summary": "Check applicable regional and national privacy and data-protection requirements.",
+      "status": "verification_required",
+      "source_url": null
+    },
+    {
+      "region": "Western Europe",
+      "topic": "product_safety_and_labeling",
+      "summary": "Check product-specific conformity, safety, and language or labeling requirements.",
+      "status": "verification_required",
+      "source_url": null
+    },
+    {
+      "region": "South Asia",
+      "topic": "consumer_privacy",
+      "summary": "Check current privacy requirements in each country where the product will be offered.",
+      "status": "verification_required",
+      "source_url": null
+    },
+    {
+      "region": "South Asia",
+      "topic": "product_safety_and_labeling",
+      "summary": "Check product-specific approvals, safety standards, and local labeling requirements.",
+      "status": "verification_required",
+      "source_url": null
+    },
+    {
+      "region": "Southeast Asia",
+      "topic": "consumer_privacy",
+      "summary": "Check current privacy requirements in each country where the product will be offered.",
+      "status": "verification_required",
+      "source_url": null
+    },
+    {
+      "region": "Southeast Asia",
+      "topic": "product_safety_and_labeling",
+      "summary": "Check product-specific approvals, safety standards, and local labeling requirements.",
+      "status": "verification_required",
+      "source_url": null
+    }
+  ]
+}
