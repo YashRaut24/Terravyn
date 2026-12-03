@@ -21,14 +21,27 @@ class Finding(Schema):
         default_factory=lambda: datetime.now(timezone.utc)
     )
 
+class ResearchQuestion(Schema):
+    topic: Literal["demand", "competitors", "regulations", "distribution"]
+    question: str
 
+
+class RegionPlan(Schema):
+    region: str
+    questions: list[ResearchQuestion] = Field(min_length=1)
+
+
+class ResearchPlan(Schema):
+    regions: list[RegionPlan] = Field(min_length=1)
+    
 class AgentState(Schema):
     region: str
     status: Literal["planning", "researching", "completed", "failed"] = "planning"
     findings: list[Finding] = Field(default_factory=list)
     open_gaps: list[str] = Field(default_factory=list)
     tool_calls: int = Field(default=0, ge=0)
-
+    questions: list[ResearchQuestion] = Field(default_factory=list)
+    current_question_index: int = Field(default=0, ge=0)
 
 class Analysis(Schema):
     id: str = Field(default_factory=lambda: str(uuid4()))
