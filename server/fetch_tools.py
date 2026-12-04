@@ -40,7 +40,7 @@ class FetchPageInput(BaseModel):
         description="Public HTTP or HTTPS page URL to fetch.",
     )
     max_chars: int = Field(
-        default=5000,
+        default=500,
         ge=1,
         le=20000,
         description="Maximum number of cleaned text characters to return.",
@@ -266,7 +266,7 @@ def fetch_page(arguments: FetchPageInput) -> dict[str, str]:
                 page = _extract_page_text(
                     bytes(content),
                     content_type,
-                    arguments.max_chars,
+                    min(arguments.max_chars, 1000),
                 )
                 page["url"] = current_url
                 return page

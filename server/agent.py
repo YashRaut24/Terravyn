@@ -2,7 +2,7 @@ import json
 import os
 from pathlib import Path
 from typing import Literal
-
+import httpx
 from dotenv import load_dotenv
 from groq import Groq
 from pydantic import BaseModel, ConfigDict, Field
@@ -43,11 +43,13 @@ def run_analysis(analysis: Analysis) -> Analysis:
 
     plan_response = client.chat.completions.create(
         model=model,
+        max_completion_tokens=1024,
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": build_planner_prompt(analysis)},
         ],
         response_format={"type": "json_object"},
+        reasoning_effort="low",
         temperature=0,
     )
     plan_content = plan_response.choices[0].message.content
@@ -85,8 +87,15 @@ def run_analysis(analysis: Analysis) -> Analysis:
         state.status = "researching"
         state.questions = region_plan.questions
         state.current_question_index = 0
-
+        stop_region = False
         for index, question in enumerate(region_plan.questions):
+            if state.tool_calls >= MAX_TOOL_CALLS_PER_REGION:
+                state.open_gaps.extend(
+                    f"Not researched due to the tool-call limit: "
+                    f"{remaining.topic}: {remaining.question}"
+                    for remaining in region_plan.questions[index:]
+                )
+                break
             state.current_question_index = index
             messages = [
                 {"role": "system", "content": SYSTEM_PROMPT},
@@ -117,6 +126,7 @@ def run_analysis(analysis: Analysis) -> Analysis:
                 response = client.chat.completions.create(
                     model=model,
                     messages=messages,
+                    max_completion_tokens=512,
                     tools=[
                         {
                             "type": "function",
@@ -152,15 +162,53 @@ def run_analysis(analysis: Analysis) -> Analysis:
                     break
 
                 if state.tool_calls + len(message.tool_calls) > MAX_TOOL_CALLS_PER_REGION:
-                    raise RuntimeError(
-                        f"Tool-call limit reached for {region_plan.region!r}"
+                    state.open_gaps.extend(
+                        f"Not researched because the tool-call limit prevented "
+                        f"another tool call: {remaining.topic}: {remaining.question}"
+                        for remaining in region_plan.questions[index:]
                     )
+                    stop_region = True
+                    break
 
                 messages.append(message.model_dump(exclude_none=True))
 
                 for tool_call in message.tool_calls:
                     arguments = json.loads(tool_call.function.arguments)
-                    result = router.dispatch(tool_call.function.name, arguments)
+
+                    try:
+                        result = router.dispatch(tool_call.function.name, arguments)
+                    except httpx.HTTPStatusError as exc:
+                        if (
+                            tool_call.function.name != "fetch_page"
+                            or exc.response.status_code != 403
+                        ):
+                            raise
+
+                        result = {
+                            "error": "The website blocked automated page retrieval with HTTP 403.",
+                            "url": arguments.get("url"),
+                            "next_step": (
+                                "Do not retry this URL. Use web_search to find another accessible "
+                                "source, or record an evidence gap."
+                            ),
+                        }
+                    except ValueError as exc:
+                        if (
+                            tool_call.function.name != "fetch_page"
+                            or str(exc) != "Page response exceeds the 1 MB size limit"
+                        ):
+                            raise
+
+                        result = {
+                            "error": str(exc),
+                            "url": arguments.get("url"),
+                            "next_step": (
+                                "The page is too large to fetch. Do not retry this URL. "
+                                "Use web_search to find a smaller accessible source, "
+                                "or record an evidence gap."
+                            ),
+                        }
+
                     state.tool_calls += 1
                     messages.append(
                         {
@@ -169,7 +217,8 @@ def run_analysis(analysis: Analysis) -> Analysis:
                             "content": json.dumps(result, ensure_ascii=False),
                         }
                     )
-
+                    if stop_region:
+                        break
         state.status = "completed"
 
     analysis.status = "awaiting_approval"

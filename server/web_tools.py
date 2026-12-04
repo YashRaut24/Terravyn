@@ -26,10 +26,10 @@ class WebSearchInput(BaseModel):
         description="A focused web search query, up to 500 characters.",
     )
     max_results: int = Field(
-        default=5,
+        default=1,
         ge=1,
-        le=10,
-        description="Maximum number of search results to return (1-10).",
+        le=1,
+        description="Maximum number of search results to return.",
     )
 
 
