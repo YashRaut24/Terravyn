@@ -26,6 +26,24 @@ class Observation(BaseModel):
     confidence: Literal["low", "medium", "high"]
     open_gaps: list[str] = Field(default_factory=list)
 
+def update_open_gaps(
+    state: AgentState,
+    new_gaps: list[str] | tuple[str, ...],
+    resolved_gaps: set[str] | None = None,
+) -> None:
+    """Add new unresolved gaps and remove gaps that are now resolved."""
+    resolved = resolved_gaps or set()
+
+    state.open_gaps = [
+        gap
+        for gap in state.open_gaps
+        if gap not in resolved
+    ]
+
+    for gap in new_gaps:
+        cleaned = gap.strip()
+        if cleaned and cleaned not in state.open_gaps:
+            state.open_gaps.append(cleaned)
 
 def run_analysis(analysis: Analysis) -> Analysis:
     """Plan research, run tools, record findings, and return the updated analysis."""
@@ -74,6 +92,11 @@ def run_analysis(analysis: Analysis) -> Analysis:
     }
 
     for region_plan in plan.regions:
+        question_gap = (
+                f"Evidence missing or unresolved for "
+                f"{question.topic}: {question.question}"
+        )
+        update_open_gaps(state, [question_gap])
         planned_topics = {question.topic for question in region_plan.questions}
         if not required_topics.issubset(planned_topics):
             raise ValueError(
@@ -158,7 +181,11 @@ def run_analysis(analysis: Analysis) -> Analysis:
                             confidence=observation.confidence,
                         )
                     )
-                    state.open_gaps.extend(observation.open_gaps)
+                    update_open_gaps(
+                        state,
+                        observation.open_gaps,
+                        resolved_gaps={question_gap},
+                    )
                     break
 
                 if state.tool_calls + len(message.tool_calls) > MAX_TOOL_CALLS_PER_REGION:
@@ -177,6 +204,7 @@ def run_analysis(analysis: Analysis) -> Analysis:
 
                     try:
                         result = router.dispatch(tool_call.function.name, arguments)
+
                     except httpx.HTTPStatusError as exc:
                         if (
                             tool_call.function.name != "fetch_page"
@@ -192,6 +220,13 @@ def run_analysis(analysis: Analysis) -> Analysis:
                                 "source, or record an evidence gap."
                             ),
                         }
+                        update_open_gaps(
+                            state,
+                            [
+                                f"Unable to fetch {arguments.get('url')}: "
+                                "the website returned HTTP 403."
+                            ],
+                        )
                     except ValueError as exc:
                         if (
                             tool_call.function.name != "fetch_page"
@@ -208,6 +243,13 @@ def run_analysis(analysis: Analysis) -> Analysis:
                                 "or record an evidence gap."
                             ),
                         }
+                        update_open_gaps(
+                            state,
+                            [
+                                f"Unable to fetch {arguments.get('url')}: "
+                                "the page exceeded the 1 MB response limit."
+                            ],
+                        )
 
                     state.tool_calls += 1
                     messages.append(
