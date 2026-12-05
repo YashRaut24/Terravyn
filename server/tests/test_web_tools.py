@@ -17,7 +17,7 @@ class WebSearchInputTests(unittest.TestCase):
             WebSearchInput(query="x" * 501)
 
     def test_rejects_invalid_result_limits_and_extra_fields(self):
-        for max_results in (0, 11):
+        for max_results in (0, 2):
             with self.subTest(max_results=max_results):
                 with self.assertRaises(ValidationError):
                     WebSearchInput(query="market size", max_results=max_results)
@@ -29,7 +29,7 @@ class WebSearchInputTests(unittest.TestCase):
         arguments = WebSearchInput(query="  market size  ")
 
         self.assertEqual(arguments.query, "market size")
-        self.assertEqual(arguments.max_results, 5)
+        self.assertEqual(arguments.max_results, 1)
 
 
 class WebSearchTests(unittest.TestCase):
@@ -51,7 +51,7 @@ class WebSearchTests(unittest.TestCase):
         )
 
         result = web_search(
-            WebSearchInput(query="regional market size", max_results=3)
+            WebSearchInput(query="regional market size", max_results=1)
         )
 
         self.assertEqual(result["query"], "regional market size")
@@ -70,7 +70,7 @@ class WebSearchTests(unittest.TestCase):
             {
                 "api_key": "test-key",
                 "query": "regional market size",
-                "max_results": 3,
+                "max_results": 1,
                 "search_depth": "basic",
             },
         )

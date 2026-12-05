@@ -15,7 +15,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT_DIR / ".env")
 
 MAX_TOOL_CALLS_PER_REGION = 15
-
+REPEATED_TOOL_FAILURE_LIMIT = 2
 
 class Observation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -44,6 +44,15 @@ def update_open_gaps(
         cleaned = gap.strip()
         if cleaned and cleaned not in state.open_gaps:
             state.open_gaps.append(cleaned)
+
+
+def has_enough_evidence(
+    state: AgentState,
+    required_topics: set[str],
+) -> bool:
+    covered_topics = {finding.topic for finding in state.findings}
+    return required_topics.issubset(covered_topics) and not state.open_gaps
+
 
 def run_analysis(analysis: Analysis) -> Analysis:
     """Plan research, run tools, record findings, and return the updated analysis."""
@@ -92,11 +101,6 @@ def run_analysis(analysis: Analysis) -> Analysis:
     }
 
     for region_plan in plan.regions:
-        question_gap = (
-                f"Evidence missing or unresolved for "
-                f"{question.topic}: {question.question}"
-        )
-        update_open_gaps(state, [question_gap])
         planned_topics = {question.topic for question in region_plan.questions}
         if not required_topics.issubset(planned_topics):
             raise ValueError(
@@ -111,15 +115,27 @@ def run_analysis(analysis: Analysis) -> Analysis:
         state.questions = region_plan.questions
         state.current_question_index = 0
         stop_region = False
+        stop_reason: str | None = None
+        consecutive_tool_failures = 0
         for index, question in enumerate(region_plan.questions):
             if state.tool_calls >= MAX_TOOL_CALLS_PER_REGION:
-                state.open_gaps.extend(
-                    f"Not researched due to the tool-call limit: "
-                    f"{remaining.topic}: {remaining.question}"
-                    for remaining in region_plan.questions[index:]
+                stop_region = True
+                stop_reason = "step limit reached"
+                update_open_gaps(
+                    state,
+                    [
+                        "Not researched due to the tool-call limit: "
+                        f"{remaining.topic}: {remaining.question}"
+                        for remaining in region_plan.questions[index:]
+                    ],
                 )
                 break
             state.current_question_index = index
+            question_gap = (
+                f"Evidence missing or unresolved for "
+                f"{question.topic}: {question.question}"
+            )
+            update_open_gaps(state, [question_gap])
             messages = [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {
@@ -186,15 +202,24 @@ def run_analysis(analysis: Analysis) -> Analysis:
                         observation.open_gaps,
                         resolved_gaps={question_gap},
                     )
+
+                    if has_enough_evidence(state, required_topics):
+                        stop_region = True
+                        stop_reason = "enough evidence"
                     break
 
                 if state.tool_calls + len(message.tool_calls) > MAX_TOOL_CALLS_PER_REGION:
-                    state.open_gaps.extend(
-                        f"Not researched because the tool-call limit prevented "
-                        f"another tool call: {remaining.topic}: {remaining.question}"
-                        for remaining in region_plan.questions[index:]
-                    )
                     stop_region = True
+                    stop_reason = "step limit reached"
+                    update_open_gaps(
+                        state,
+                        [
+                            "Not researched because the tool-call limit prevented "
+                            f"another tool call: {remaining.topic}: "
+                            f"{remaining.question}"
+                            for remaining in region_plan.questions[index:]
+                        ],
+                    )
                     break
 
                 messages.append(message.model_dump(exclude_none=True))
@@ -204,51 +229,92 @@ def run_analysis(analysis: Analysis) -> Analysis:
 
                     try:
                         result = router.dispatch(tool_call.function.name, arguments)
+                        consecutive_tool_failures = 0
 
                     except httpx.HTTPStatusError as exc:
                         if (
                             tool_call.function.name != "fetch_page"
                             or exc.response.status_code != 403
                         ):
-                            raise
-
-                        result = {
-                            "error": "The website blocked automated page retrieval with HTTP 403.",
-                            "url": arguments.get("url"),
-                            "next_step": (
-                                "Do not retry this URL. Use web_search to find another accessible "
-                                "source, or record an evidence gap."
-                            ),
-                        }
+                                result = {
+                                    "error": (
+                                        f"Tool request failed with HTTP "
+                                        f"{exc.response.status_code}."
+                                    ),
+                                    "tool": tool_call.function.name,
+                                    "next_step": (
+                                        "Try a different tool or source, or "
+                                        "record an evidence gap."
+                                    ),
+                                }
+                        else:
+                                result = {
+                                    "error": "The website blocked automated page retrieval with HTTP 403.",
+                                    "url": arguments.get("url"),
+                                    "next_step": (
+                                        "Do not retry this URL. Use web_search to find another accessible "
+                                        "source, or record an evidence gap."
+                                    ),
+                                }
+                        consecutive_tool_failures += 1
+                        if consecutive_tool_failures >= REPEATED_TOOL_FAILURE_LIMIT:
+                            stop_region = True
+                            stop_reason = "repeated tool failure"
                         update_open_gaps(
                             state,
                             [
-                                f"Unable to fetch {arguments.get('url')}: "
-                                "the website returned HTTP 403."
+                                    f"Tool {tool_call.function.name} failed with "
+                                    f"HTTP {exc.response.status_code}."
                             ],
                         )
                     except ValueError as exc:
-                        if (
-                            tool_call.function.name != "fetch_page"
-                            or str(exc) != "Page response exceeds the 1 MB size limit"
-                        ):
-                            raise
-
-                        result = {
-                            "error": str(exc),
-                            "url": arguments.get("url"),
-                            "next_step": (
-                                "The page is too large to fetch. Do not retry this URL. "
-                                "Use web_search to find a smaller accessible source, "
-                                "or record an evidence gap."
-                            ),
-                        }
+                        if str(exc) == "Page response exceeds the 1 MB size limit":
+                                result = {
+                                    "error": str(exc),
+                                    "url": arguments.get("url"),
+                                    "next_step": (
+                                        "The page is too large to fetch. Do not retry this URL. "
+                                        "Use web_search to find a smaller accessible source, "
+                                        "or record an evidence gap."
+                                    ),
+                                }
+                        else:
+                                result = {
+                                    "error": str(exc),
+                                    "tool": tool_call.function.name,
+                                    "next_step": (
+                                        "Try corrected arguments, a different tool, "
+                                        "or record an evidence gap."
+                                    ),
+                                }
+                        consecutive_tool_failures += 1
+                        if consecutive_tool_failures >= REPEATED_TOOL_FAILURE_LIMIT:
+                                stop_region = True
+                                stop_reason = "repeated tool failure"
                         update_open_gaps(
                             state,
                             [
-                                f"Unable to fetch {arguments.get('url')}: "
-                                "the page exceeded the 1 MB response limit."
+                                    f"Tool {tool_call.function.name} failed: {exc}"
                             ],
+                        )
+                    except (httpx.RequestError, RuntimeError, LookupError) as exc:
+                        result = {
+                                "error": str(exc),
+                                "tool": tool_call.function.name,
+                                "next_step": (
+                                    "Try a different tool or source, or "
+                                    "record an evidence gap."
+                                ),
+                        }
+                        consecutive_tool_failures += 1
+                        if consecutive_tool_failures >= REPEATED_TOOL_FAILURE_LIMIT:
+                                stop_region = True
+                                stop_reason = "repeated tool failure"
+                        update_open_gaps(
+                                state,
+                                [
+                                    f"Tool {tool_call.function.name} failed: {exc}"
+                                ],
                         )
 
                     state.tool_calls += 1
@@ -261,7 +327,23 @@ def run_analysis(analysis: Analysis) -> Analysis:
                     )
                     if stop_region:
                         break
-        state.status = "completed"
+
+                if stop_region:
+                    break
+
+            if stop_region:
+                break
+
+        if stop_reason == "repeated tool failure":
+            state.status = "failed"
+            update_open_gaps(
+                state,
+                [
+                    "Stopped after repeated tool failures; some evidence is missing."
+                ],
+            )
+        else:
+            state.status = "completed"
 
     analysis.status = "awaiting_approval"
     return analysis
