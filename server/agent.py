@@ -5,7 +5,7 @@ from typing import Literal
 import httpx
 from dotenv import load_dotenv
 from groq import Groq
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from server.prompts import SYSTEM_PROMPT, build_planner_prompt
 from server.schemas import AgentState, Analysis, Finding, ResearchPlan
@@ -16,6 +16,7 @@ load_dotenv(ROOT_DIR / ".env")
 
 MAX_TOOL_CALLS_PER_REGION = 15
 REPEATED_TOOL_FAILURE_LIMIT = 2
+MAX_RETRIES_PER_QUESTION = 2
 
 class Observation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -25,6 +26,41 @@ class Observation(BaseModel):
     source_url: str | None = None
     confidence: Literal["low", "medium", "high"]
     open_gaps: list[str] = Field(default_factory=list)
+
+
+def is_weak_observation(observation: Observation) -> bool:
+    return (
+        not observation.claim.strip()
+        or not observation.evidence.strip()
+        or observation.confidence == "low"
+    )
+
+
+def has_empty_tool_result(result: object) -> bool:
+    if not isinstance(result, dict):
+        return False
+    return any(
+        key in result and result[key] == []
+        for key in ("results", "competitors", "checks")
+    )
+
+
+def retry_instruction(question: str, attempt: int, exhausted: bool = False) -> str:
+    if exhausted:
+        return (
+            "The allowed retries are exhausted. Do not repeat the same query or "
+            "source. Report the evidence gap and return only the required "
+            "observation JSON; do not guess."
+        )
+    return (
+        f"The previous result for this question was weak or empty "
+        f"(retry {attempt}/{MAX_RETRIES_PER_QUESTION}). Try a genuinely "
+        "different search query or an alternative source. Do not retry the same "
+        f"URL or query. Question: {question} If no reliable evidence is "
+        "available, state the gap and return the required observation JSON "
+        "without guessing."
+    )
+
 
 def update_open_gaps(
     state: AgentState,
@@ -136,6 +172,8 @@ def run_analysis(analysis: Analysis) -> Analysis:
                 f"{question.topic}: {question.question}"
             )
             update_open_gaps(state, [question_gap])
+            retry_attempts = 0
+            force_final_response = False
             messages = [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {
@@ -155,8 +193,9 @@ def run_analysis(analysis: Analysis) -> Analysis:
                         "evidence, return only JSON with this shape: "
                         '{"claim":"...","evidence":"...","source_url":null,'
                         '"confidence":"low|medium|high","open_gaps":[]}. '
-                        "Do not invent facts or source URLs. Identify weak or "
-                        "missing evidence in open_gaps."
+                        "Do not invent facts or source URLs. If a tool result is "
+                        "empty or weak, try a different query or source before "
+                        "reporting the remaining gap."
                     ),
                 },
             ]
@@ -177,31 +216,89 @@ def run_analysis(analysis: Analysis) -> Analysis:
                         }
                         for tool in router.list_tools()
                     ],
-                    tool_choice="auto",
+                    tool_choice="none" if force_final_response else "auto",
                     temperature=0,
                 )
 
                 message = response.choices[0].message
                 if not message.tool_calls:
-                    if not message.content:
-                        raise ValueError("The research model returned an empty response")
+                    observation = None
+                    if message.content:
+                        try:
+                            observation = Observation.model_validate_json(
+                                message.content
+                            )
+                        except ValidationError:
+                            observation = None
 
-                    observation = Observation.model_validate_json(message.content)
-                    state.findings.append(
-                        Finding(
-                            region=region_plan.region,
-                            topic=question.topic,
-                            claim=observation.claim,
-                            evidence=observation.evidence,
-                            source_url=observation.source_url,
-                            confidence=observation.confidence,
+                    weak_observation = (
+                        observation is None or is_weak_observation(observation)
+                    )
+                    if weak_observation and retry_attempts < MAX_RETRIES_PER_QUESTION:
+                        retry_attempts += 1
+                        if message.content:
+                            messages.append(
+                                {"role": "assistant", "content": message.content}
+                            )
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": retry_instruction(
+                                    question.question,
+                                    retry_attempts,
+                                ),
+                            }
                         )
-                    )
-                    update_open_gaps(
-                        state,
-                        observation.open_gaps,
-                        resolved_gaps={question_gap},
-                    )
+                        continue
+
+                    if observation is None:
+                        update_open_gaps(
+                            state,
+                            [
+                                f"No valid observation after "
+                                f"{MAX_RETRIES_PER_QUESTION} retries for "
+                                f"{question.topic}: {question.question}"
+                            ],
+                        )
+                        break
+
+                    if is_weak_observation(observation):
+                        if observation.claim.strip() and observation.evidence.strip():
+                            state.findings.append(
+                                Finding(
+                                    region=region_plan.region,
+                                    topic=question.topic,
+                                    claim=observation.claim,
+                                    evidence=observation.evidence,
+                                    source_url=observation.source_url,
+                                    confidence=observation.confidence,
+                                )
+                            )
+                        update_open_gaps(
+                            state,
+                            [
+                                f"Weak evidence after "
+                                f"{MAX_RETRIES_PER_QUESTION} retries for "
+                                f"{question.topic}: {question.question}",
+                                *observation.open_gaps,
+                            ],
+                        )
+                    else:
+                        state.findings.append(
+                            Finding(
+                                region=region_plan.region,
+                                topic=question.topic,
+                                claim=observation.claim,
+                                evidence=observation.evidence,
+                                source_url=observation.source_url,
+                                confidence=observation.confidence,
+                            )
+                        )
+                        update_open_gaps(
+                            state,
+                            observation.open_gaps,
+                            resolved_gaps={question_gap},
+                        )
 
                     if has_enough_evidence(state, required_topics):
                         stop_region = True
@@ -224,6 +321,7 @@ def run_analysis(analysis: Analysis) -> Analysis:
 
                 messages.append(message.model_dump(exclude_none=True))
 
+                empty_tool_result_seen = False
                 for tool_call in message.tool_calls:
                     arguments = json.loads(tool_call.function.arguments)
 
@@ -236,26 +334,26 @@ def run_analysis(analysis: Analysis) -> Analysis:
                             tool_call.function.name != "fetch_page"
                             or exc.response.status_code != 403
                         ):
-                                result = {
-                                    "error": (
-                                        f"Tool request failed with HTTP "
-                                        f"{exc.response.status_code}."
-                                    ),
-                                    "tool": tool_call.function.name,
-                                    "next_step": (
-                                        "Try a different tool or source, or "
-                                        "record an evidence gap."
-                                    ),
-                                }
+                            result = {
+                                "error": (
+                                    f"Tool request failed with HTTP "
+                                    f"{exc.response.status_code}."
+                                ),
+                                "tool": tool_call.function.name,
+                                "next_step": (
+                                    "Try a different tool or source, or "
+                                    "record an evidence gap."
+                                ),
+                            }
                         else:
-                                result = {
-                                    "error": "The website blocked automated page retrieval with HTTP 403.",
-                                    "url": arguments.get("url"),
-                                    "next_step": (
-                                        "Do not retry this URL. Use web_search to find another accessible "
-                                        "source, or record an evidence gap."
-                                    ),
-                                }
+                            result = {
+                                "error": "The website blocked automated page retrieval with HTTP 403.",
+                                "url": arguments.get("url"),
+                                "next_step": (
+                                    "Do not retry this URL. Use web_search to find another accessible "
+                                    "source, or record an evidence gap."
+                                ),
+                            }
                         consecutive_tool_failures += 1
                         if consecutive_tool_failures >= REPEATED_TOOL_FAILURE_LIMIT:
                             stop_region = True
@@ -269,28 +367,28 @@ def run_analysis(analysis: Analysis) -> Analysis:
                         )
                     except ValueError as exc:
                         if str(exc) == "Page response exceeds the 1 MB size limit":
-                                result = {
-                                    "error": str(exc),
-                                    "url": arguments.get("url"),
-                                    "next_step": (
-                                        "The page is too large to fetch. Do not retry this URL. "
-                                        "Use web_search to find a smaller accessible source, "
-                                        "or record an evidence gap."
-                                    ),
-                                }
+                            result = {
+                                "error": str(exc),
+                                "url": arguments.get("url"),
+                                "next_step": (
+                                    "The page is too large to fetch. Do not retry this URL. "
+                                    "Use web_search to find a smaller accessible source, "
+                                    "or record an evidence gap."
+                                ),
+                            }
                         else:
-                                result = {
-                                    "error": str(exc),
-                                    "tool": tool_call.function.name,
-                                    "next_step": (
-                                        "Try corrected arguments, a different tool, "
-                                        "or record an evidence gap."
-                                    ),
-                                }
+                            result = {
+                                "error": str(exc),
+                                "tool": tool_call.function.name,
+                                "next_step": (
+                                    "Try corrected arguments, a different tool, "
+                                    "or record an evidence gap."
+                                ),
+                            }
                         consecutive_tool_failures += 1
                         if consecutive_tool_failures >= REPEATED_TOOL_FAILURE_LIMIT:
-                                stop_region = True
-                                stop_reason = "repeated tool failure"
+                            stop_region = True
+                            stop_reason = "repeated tool failure"
                         update_open_gaps(
                             state,
                             [
@@ -299,25 +397,28 @@ def run_analysis(analysis: Analysis) -> Analysis:
                         )
                     except (httpx.RequestError, RuntimeError, LookupError) as exc:
                         result = {
-                                "error": str(exc),
-                                "tool": tool_call.function.name,
-                                "next_step": (
-                                    "Try a different tool or source, or "
-                                    "record an evidence gap."
-                                ),
+                            "error": str(exc),
+                            "tool": tool_call.function.name,
+                            "next_step": (
+                                "Try a different tool or source, or "
+                                "record an evidence gap."
+                            ),
                         }
                         consecutive_tool_failures += 1
                         if consecutive_tool_failures >= REPEATED_TOOL_FAILURE_LIMIT:
                                 stop_region = True
                                 stop_reason = "repeated tool failure"
                         update_open_gaps(
-                                state,
-                                [
-                                    f"Tool {tool_call.function.name} failed: {exc}"
-                                ],
+                            state,
+                            [
+                                f"Tool {tool_call.function.name} failed: {exc}"
+                            ],
                         )
 
                     state.tool_calls += 1
+                    empty_tool_result_seen = (
+                        empty_tool_result_seen or has_empty_tool_result(result)
+                    )
                     messages.append(
                         {
                             "role": "tool",
@@ -327,6 +428,31 @@ def run_analysis(analysis: Analysis) -> Analysis:
                     )
                     if stop_region:
                         break
+
+                if empty_tool_result_seen and not stop_region:
+                    if retry_attempts < MAX_RETRIES_PER_QUESTION:
+                        retry_attempts += 1
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": retry_instruction(
+                                    question.question,
+                                    retry_attempts,
+                                ),
+                            }
+                        )
+                    else:
+                        force_final_response = True
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": retry_instruction(
+                                    question.question,
+                                    retry_attempts,
+                                    exhausted=True,
+                                ),
+                            }
+                        )
 
                 if stop_region:
                     break

@@ -1,0 +1,183 @@
+import json
+import os
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from server.agent import (
+    MAX_RETRIES_PER_QUESTION,
+    has_empty_tool_result,
+    retry_instruction,
+)
+from server.schemas import Analysis
+
+
+class AgentRetryTests(unittest.TestCase):
+    def test_detects_empty_tool_result_collections(self):
+        self.assertTrue(has_empty_tool_result({"results": []}))
+        self.assertTrue(has_empty_tool_result({"competitors": []}))
+        self.assertTrue(has_empty_tool_result({"checks": []}))
+        self.assertFalse(has_empty_tool_result({"results": [{"title": "A"}]}))
+        self.assertFalse(has_empty_tool_result({"error": "failed"}))
+        self.assertFalse(has_empty_tool_result([]))
+
+    def test_retry_instruction_requests_a_different_query_or_source(self):
+        instruction = retry_instruction("Estimate customer demand", 1)
+
+        self.assertIn("different search query", instruction)
+        self.assertIn("alternative source", instruction)
+        self.assertIn("Estimate customer demand", instruction)
+
+        exhausted = retry_instruction(
+            "Estimate customer demand",
+            MAX_RETRIES_PER_QUESTION,
+            exhausted=True,
+        )
+        self.assertIn("retries are exhausted", exhausted)
+        self.assertIn("do not guess", exhausted)
+
+    @patch.dict(os.environ, {"GROQ_API_KEY": "test-key", "GROQ_MODEL": "test-model"})
+    @patch("server.agent.create_default_router")
+    @patch("server.agent.Groq")
+    def test_weak_observation_retries_before_accepting_strong_result(
+        self,
+        groq_factory,
+        router_factory,
+    ):
+        plan = {
+            "regions": [
+                {
+                    "region": "North America",
+                    "questions": [
+                        {
+                            "topic": topic,
+                            "question": f"Research {topic}",
+                        }
+                        for topic in (
+                            "demand",
+                            "competitors",
+                            "regulations",
+                            "distribution",
+                        )
+                    ],
+                }
+            ]
+        }
+
+        def completion(content=None, tool_calls=None):
+            message = SimpleNamespace(content=content, tool_calls=tool_calls)
+            message.model_dump = Mock(
+                return_value={
+                    "role": "assistant",
+                    "tool_calls": [
+                        {
+                            "id": item.id,
+                            "type": "function",
+                            "function": {
+                                "name": item.function.name,
+                                "arguments": item.function.arguments,
+                            },
+                        }
+                        for item in (tool_calls or [])
+                    ],
+                }
+            )
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=message)]
+            )
+
+        weak = {
+            "claim": "Demand may exist",
+            "evidence": "Only weak evidence was available.",
+            "source_url": None,
+            "confidence": "low",
+            "open_gaps": [],
+        }
+        strong = {
+            "claim": "A supported research finding",
+            "evidence": "A source-backed evidence summary.",
+            "source_url": "https://example.com/source",
+            "confidence": "medium",
+            "open_gaps": [],
+        }
+        empty_search_call = SimpleNamespace(
+            id="call-empty-search",
+            function=SimpleNamespace(
+                name="web_search",
+                arguments=json.dumps(
+                    {"query": "reusable bottle demand", "max_results": 1}
+                ),
+            ),
+        )
+        second_empty_search_call = SimpleNamespace(
+            id="call-empty-search-retry",
+            function=SimpleNamespace(
+                name="web_search",
+                arguments=json.dumps(
+                    {"query": "bottle demand alternative", "max_results": 1}
+                ),
+            ),
+        )
+        research_responses = [
+            completion(tool_calls=[empty_search_call]),
+            completion(json.dumps(weak)),
+            completion(tool_calls=[second_empty_search_call]),
+            completion(json.dumps(strong)),
+        ]
+        research_responses.extend(
+            completion(json.dumps(strong)) for _ in range(3)
+        )
+
+        client = groq_factory.return_value
+        client.chat.completions.create.side_effect = [
+            completion(json.dumps(plan)),
+            *research_responses,
+        ]
+        router_factory.return_value.list_tools.return_value = []
+        router_factory.return_value.dispatch.return_value = {
+            "query": "reusable bottle demand",
+            "results": [],
+        }
+
+        from server.agent import run_analysis
+
+        result = run_analysis(
+            Analysis(
+                product="Reusable bottle",
+                price_band="mid-range",
+                target_customer="commuters",
+                regions=["North America"],
+            )
+        )
+
+        self.assertEqual(len(result.agent_states["North America"].findings), 4)
+        self.assertEqual(
+            result.agent_states["North America"].findings[0].claim,
+            "A supported research finding",
+        )
+        self.assertEqual(client.chat.completions.create.call_count, 8)
+        request_calls = client.chat.completions.create.call_args_list
+        all_messages = [
+            message
+            for call in request_calls
+            for message in call.kwargs["messages"]
+        ]
+        self.assertTrue(
+            any(
+                "different search query" in message.get("content", "")
+                for message in all_messages
+            )
+        )
+        self.assertTrue(
+            any(
+                "allowed retries are exhausted" in message.get("content", "")
+                for message in all_messages
+            )
+        )
+        self.assertTrue(
+            any(call.kwargs.get("tool_choice") == "none" for call in request_calls)
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
