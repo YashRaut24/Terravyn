@@ -151,3 +151,113 @@ def build_scoring_prompt(
         findings_json=json.dumps(findings, ensure_ascii=False, indent=2),
         open_gaps_json=json.dumps(state.open_gaps, ensure_ascii=False, indent=2),
     )
+
+
+REPORT_PROMPT = """\
+Write an evidence-backed market-entry report and action plan for the request
+below using ONLY the recorded region scores, findings, and open gaps.
+
+Request:
+{request_json}
+
+Region Research & Scores:
+{regions_json}
+
+Return only valid JSON in this exact shape:
+{{
+  "executive_summary": "concise comparative summary grounded in scores, evidence, and gaps",
+  "recommended_region": "exact requested region name",
+  "key_claims": [
+    {{
+      "statement": "one concise factual claim comparing or summarizing opportunity",
+      "finding_id": "exact finding id from the region findings",
+      "confidence": "low|medium|high"
+    }}
+  ],
+  "region_plans": [
+    {{
+      "region": "exact requested region name",
+      "recommendation": "actionable market-entry recommendation tailored to product, customer, and price band",
+      "claims": [
+        {{
+          "statement": "one concise region-specific factual claim",
+          "finding_id": "exact finding id from this region",
+          "confidence": "low|medium|high"
+        }}
+      ],
+      "next_steps": ["concrete follow-up action or gap-closing step"]
+    }}
+  ]
+}}
+
+Requirements:
+- Include every requested region in "region_plans" exactly once.
+- Every claim in "key_claims" and every region's "claims" MUST link to an exact
+  "finding_id" from the provided findings and include a "confidence" label
+  ("low", "medium", or "high").
+- Never invent facts, finding IDs, or URLs. Never assign a higher confidence
+  label to a claim than the linked finding's confidence.
+- Include at least one claim in "key_claims", and for every region that has
+  recorded findings, include at least one linked claim in its "claims" array
+  citing a finding from that region.
+- If a region has zero findings, set its "claims" to [] and focus its
+  "recommendation" and "next_steps" on closing the recorded open gaps.
+- Treat mock/synthetic findings cautiously and surface unresolved open gaps
+  rather than guessing.\
+"""
+
+
+def build_report_prompt(analysis: Analysis) -> str:
+    """Build the report writer prompt from an analysis, its findings, and scores."""
+    request = {
+        "product": analysis.product,
+        "price_band": analysis.price_band,
+        "target_customer": analysis.target_customer,
+        "regions": analysis.regions,
+    }
+    regions_data: list[dict[str, object]] = []
+    for region in analysis.regions:
+        state = analysis.agent_states.get(region)
+        score = analysis.region_scores.get(region)
+        regions_data.append(
+            {
+                "region": region,
+                "research_status": state.status if state else "pending",
+                "score": (
+                    {
+                        "overall_score": score.overall_score,
+                        "summary": score.summary,
+                        "topic_scores": {
+                            topic: {
+                                "score": item.score,
+                                "weight": item.weight,
+                                "weighted_score": item.weighted_score,
+                                "rationale": item.rationale,
+                                "finding_ids": item.finding_ids,
+                            }
+                            for topic, item in score.topic_scores.items()
+                        },
+                    }
+                    if score
+                    else None
+                ),
+                "findings": [
+                    {
+                        "id": finding.id,
+                        "region": finding.region,
+                        "topic": finding.topic,
+                        "claim": finding.claim,
+                        "evidence": finding.evidence,
+                        "source_url": finding.source_url,
+                        "confidence": finding.confidence,
+                    }
+                    for finding in (state.findings if state else [])
+                ],
+                "open_gaps": list(state.open_gaps) if state else [],
+            }
+        )
+
+    return REPORT_PROMPT.format(
+        request_json=json.dumps(request, ensure_ascii=False, indent=2),
+        regions_json=json.dumps(regions_data, ensure_ascii=False, indent=2),
+    )

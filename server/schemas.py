@@ -5,6 +5,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 Topic = Literal["demand", "competitors", "regulations", "distribution"]
+Confidence = Literal["low", "medium", "high"]
 
 
 class Schema(BaseModel):
@@ -18,7 +19,7 @@ class Finding(Schema):
     claim: str
     evidence: str
     source_url: str | None = None
-    confidence: Literal["low", "medium", "high"]
+    confidence: Confidence
     observed_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
@@ -56,6 +57,33 @@ class RegionScore(Schema):
     scored_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
+
+
+class ReportClaim(Schema):
+    statement: str = Field(min_length=1)
+    finding_id: str = Field(min_length=1)
+    confidence: Confidence
+
+
+class RegionEntryPlan(Schema):
+    region: str
+    rank: int = Field(ge=1)
+    overall_score: float = Field(ge=0, le=100)
+    recommendation: str = Field(min_length=1)
+    claims: list[ReportClaim] = Field(default_factory=list)
+    open_gaps: list[str] = Field(default_factory=list)
+    next_steps: list[str] = Field(default_factory=list)
+
+
+class MarketEntryPlan(Schema):
+    executive_summary: str = Field(min_length=1)
+    recommended_region: str | None = None
+    key_claims: list[ReportClaim] = Field(default_factory=list)
+    region_plans: list[RegionEntryPlan] = Field(min_length=1)
+    markdown: str = Field(min_length=1)
+    generated_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
     
 class AgentState(Schema):
     region: str
@@ -77,6 +105,7 @@ class Analysis(Schema):
     ] = "pending"
     agent_states: dict[str, AgentState] = Field(default_factory=dict)
     region_scores: dict[str, RegionScore] = Field(default_factory=dict)
+    report: MarketEntryPlan | None = None
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )

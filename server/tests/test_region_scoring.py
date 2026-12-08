@@ -4,7 +4,14 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from server.schemas import AgentState, Analysis, Finding, Topic
+from server.schemas import (
+    AgentState,
+    Analysis,
+    Finding,
+    MarketEntryPlan,
+    RegionEntryPlan,
+    Topic,
+)
 from server.scoring import TOPIC_WEIGHTS, calculate_weighted_score, score_region
 
 
@@ -225,9 +232,10 @@ class RegionScoringTests(unittest.TestCase):
         self.assertEqual(result.open_gaps, ["Distribution not researched"])
 
     @patch.dict(os.environ, {"GROQ_API_KEY": "test-key", "GROQ_MODEL": "test-model"})
+    @patch("server.agent.write_plan")
     @patch("server.agent.create_default_router")
     @patch("server.agent.Groq")
-    def test_run_analysis_populates_region_scores_citing_findings(self, groq_factory, router_factory):
+    def test_run_analysis_populates_region_scores_citing_findings(self, groq_factory, router_factory, write_plan_mock):
         from server.agent import run_analysis
 
         plan = {
@@ -280,6 +288,20 @@ class RegionScoringTests(unittest.TestCase):
         client = groq_factory.return_value
         client.chat.completions.create.side_effect = fake_create
         router_factory.return_value.list_tools.return_value = []
+        write_plan_mock.return_value = MarketEntryPlan(
+            executive_summary="Mocked summary",
+            recommended_region="North America",
+            key_claims=[],
+            region_plans=[
+                RegionEntryPlan(
+                    region="North America",
+                    rank=1,
+                    overall_score=77.0,
+                    recommendation="Mocked recommendation",
+                )
+            ],
+            markdown="# Mocked report",
+        )
 
         result = run_analysis(_sample_analysis())
 

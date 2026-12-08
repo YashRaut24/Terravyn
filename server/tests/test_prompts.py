@@ -1,7 +1,12 @@
 import unittest
 
-from server.prompts import SYSTEM_PROMPT, build_planner_prompt, build_scoring_prompt
-from server.schemas import AgentState, Analysis, Finding
+from server.prompts import (
+    SYSTEM_PROMPT,
+    build_planner_prompt,
+    build_report_prompt,
+    build_scoring_prompt,
+)
+from server.schemas import AgentState, Analysis, Finding, RegionScore, TopicScore
 from server.scoring import TOPIC_WEIGHTS
 
 
@@ -64,6 +69,63 @@ class PromptTests(unittest.TestCase):
         self.assertIn("Distribution channel margins not verified", prompt)
         self.assertIn("finding_ids", prompt)
         self.assertIn("Never invent IDs", prompt)
+
+    def test_report_prompt_includes_scores_findings_and_confidence_rules(self):
+        finding = Finding(
+            id="f-na-demand",
+            region="North America",
+            topic="demand",
+            claim="Strong commuter demand.",
+            evidence="Survey results.",
+            source_url="https://example.com/na",
+            confidence="medium",
+        )
+        analysis = Analysis(
+            product="Reusable water bottle",
+            price_band="mid-range",
+            target_customer="commuters",
+            regions=["North America"],
+            agent_states={
+                "North America": AgentState(
+                    region="North America",
+                    status="completed",
+                    findings=[finding],
+                    open_gaps=["Distribution margin gap"],
+                )
+            },
+            region_scores={
+                "North America": RegionScore(
+                    region="North America",
+                    overall_score=72.5,
+                    summary="Promising demand.",
+                    topic_scores={
+                        topic: TopicScore(
+                            topic=topic,
+                            score=72.5,
+                            weight=weight,
+                            weighted_score=round(72.5 * weight, 2),
+                            rationale="Grounded rationale",
+                            finding_ids=["f-na-demand"] if topic == "demand" else [],
+                        )
+                        for topic, weight in (
+                            ("demand", 0.35),
+                            ("competitors", 0.25),
+                            ("regulations", 0.20),
+                            ("distribution", 0.20),
+                        )
+                    },
+                )
+            },
+        )
+
+        prompt = build_report_prompt(analysis)
+
+        self.assertIn("f-na-demand", prompt)
+        self.assertIn("72.5", prompt)
+        self.assertIn("Distribution margin gap", prompt)
+        self.assertIn("finding_id", prompt)
+        self.assertIn("confidence", prompt)
+        self.assertIn("Never assign a higher confidence", prompt)
 
 
 if __name__ == "__main__":

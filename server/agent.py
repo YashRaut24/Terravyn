@@ -8,6 +8,7 @@ from groq import Groq
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from server.prompts import SYSTEM_PROMPT, build_planner_prompt
+from server.report import write_plan
 from server.schemas import AgentState, Analysis, Finding, ResearchPlan
 from server.scoring import score_region
 from server.tool_router import create_default_router
@@ -479,5 +480,10 @@ def run_analysis(analysis: Analysis) -> Analysis:
             model=model,
         )
 
+    analysis.report = write_plan(
+        analysis,
+        client=client,
+        model=model,
+    )
     analysis.status = "awaiting_approval"
     return analysis

@@ -9,7 +9,13 @@ from server.agent import (
     has_empty_tool_result,
     retry_instruction,
 )
-from server.schemas import Analysis, RegionScore, TopicScore
+from server.schemas import (
+    Analysis,
+    MarketEntryPlan,
+    RegionEntryPlan,
+    RegionScore,
+    TopicScore,
+)
 
 
 class AgentRetryTests(unittest.TestCase):
@@ -37,6 +43,7 @@ class AgentRetryTests(unittest.TestCase):
         self.assertIn("do not guess", exhausted)
 
     @patch.dict(os.environ, {"GROQ_API_KEY": "test-key", "GROQ_MODEL": "test-model"})
+    @patch("server.agent.write_plan")
     @patch("server.agent.score_region")
     @patch("server.agent.create_default_router")
     @patch("server.agent.Groq")
@@ -45,6 +52,7 @@ class AgentRetryTests(unittest.TestCase):
         groq_factory,
         router_factory,
         score_region_mock,
+        write_plan_mock,
     ):
         plan = {
             "regions": [
@@ -160,6 +168,20 @@ class AgentRetryTests(unittest.TestCase):
                     ("distribution", 0.20),
                 )
             },
+        )
+        write_plan_mock.return_value = MarketEntryPlan(
+            executive_summary="Mocked executive summary",
+            recommended_region="North America",
+            key_claims=[],
+            region_plans=[
+                RegionEntryPlan(
+                    region="North America",
+                    rank=1,
+                    overall_score=70.0,
+                    recommendation="Mocked recommendation",
+                )
+            ],
+            markdown="# Mocked report",
         )
 
         from server.agent import run_analysis
