@@ -4,6 +4,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+Topic = Literal["demand", "competitors", "regulations", "distribution"]
+
 
 class Schema(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -12,7 +14,7 @@ class Schema(BaseModel):
 class Finding(Schema):
     id: str = Field(default_factory=lambda: str(uuid4()))
     region: str
-    topic: Literal["demand", "competitors", "regulations", "distribution"]
+    topic: Topic
     claim: str
     evidence: str
     source_url: str | None = None
@@ -22,7 +24,7 @@ class Finding(Schema):
     )
 
 class ResearchQuestion(Schema):
-    topic: Literal["demand", "competitors", "regulations", "distribution"]
+    topic: Topic
     question: str
 
 
@@ -33,6 +35,27 @@ class RegionPlan(Schema):
 
 class ResearchPlan(Schema):
     regions: list[RegionPlan] = Field(min_length=1)
+
+
+class TopicScore(Schema):
+    topic: Topic
+    score: float = Field(ge=0, le=100)
+    weight: float = Field(gt=0, le=1)
+    weighted_score: float = Field(ge=0, le=100)
+    rationale: str = Field(min_length=1)
+    finding_ids: list[str] = Field(default_factory=list)
+
+
+class RegionScore(Schema):
+    region: str
+    overall_score: float = Field(ge=0, le=100)
+    summary: str = Field(min_length=1)
+    topic_scores: dict[Topic, TopicScore]
+    cited_finding_ids: list[str] = Field(default_factory=list)
+    open_gaps: list[str] = Field(default_factory=list)
+    scored_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
     
 class AgentState(Schema):
     region: str
@@ -53,6 +76,7 @@ class Analysis(Schema):
         "pending", "running", "awaiting_approval", "approved", "failed"
     ] = "pending"
     agent_states: dict[str, AgentState] = Field(default_factory=dict)
+    region_scores: dict[str, RegionScore] = Field(default_factory=dict)
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )

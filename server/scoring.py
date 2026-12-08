@@ -1,0 +1,235 @@
+from collections.abc import Mapping
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+from groq import Groq
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from server.prompts import SYSTEM_PROMPT, build_scoring_prompt
+from server.schemas import (
+    AgentState,
+    Analysis,
+    Finding,
+    RegionScore,
+    Topic,
+    TopicScore,
+)
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT_DIR / ".env")
+
+TOPIC_WEIGHTS: dict[Topic, float] = {
+    "demand": 0.35,
+    "competitors": 0.25,
+    "regulations": 0.20,
+    "distribution": 0.20,
+}
+
+MAX_SCORING_RETRIES = 2
+
+
+class TopicEvaluation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    score: float = Field(ge=0, le=100)
+    rationale: str = Field(min_length=1)
+    finding_ids: list[str] = Field(default_factory=list)
+
+
+class ScoringResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    demand: TopicEvaluation
+    competitors: TopicEvaluation
+    regulations: TopicEvaluation
+    distribution: TopicEvaluation
+    summary: str = Field(min_length=1)
+
+
+def calculate_weighted_score(topic_scores: Mapping[Topic, float]) -> float:
+    """Compute the 0-100 overall region score using the configured topic weights."""
+    missing = set(TOPIC_WEIGHTS) - set(topic_scores)
+    if missing:
+        raise ValueError(f"Missing topic scores for: {sorted(missing)}")
+
+    total = 0.0
+    for topic, weight in TOPIC_WEIGHTS.items():
+        score = float(topic_scores[topic])
+        if score < 0 or score > 100:
+            raise ValueError(f"Score for {topic!r} must be between 0 and 100")
+        total += score * weight
+    return round(total, 2)
+
+
+def _validate_evaluation(
+    evaluation: ScoringResponse,
+    findings: list[Finding],
+) -> list[str]:
+    """Validate non-empty text and verify every score cites valid findings."""
+    errors: list[str] = []
+    if not evaluation.summary.strip():
+        errors.append("summary must not be empty.")
+
+    valid_ids = {finding.id for finding in findings}
+    topic_finding_ids: dict[Topic, set[str]] = {
+        topic: {finding.id for finding in findings if finding.topic == topic}
+        for topic in TOPIC_WEIGHTS
+    }
+
+    for topic in TOPIC_WEIGHTS:
+        item: TopicEvaluation = getattr(evaluation, topic)
+        if not item.rationale.strip():
+            errors.append(f"Topic {topic!r} rationale must not be empty.")
+
+        unknown_ids = [fid for fid in item.finding_ids if fid not in valid_ids]
+        if unknown_ids:
+            errors.append(
+                f"Topic {topic!r} cited unknown finding_ids: {unknown_ids}."
+            )
+
+        expected_for_topic = topic_finding_ids[topic]
+        if expected_for_topic and not any(
+            fid in expected_for_topic for fid in item.finding_ids
+        ):
+            errors.append(
+                f"Topic {topic!r} has recorded findings and must cite at least "
+                f"one finding ID from {sorted(expected_for_topic)}."
+            )
+
+    return errors
+
+
+def _empty_region_score(state: AgentState) -> RegionScore:
+    """Return a zeroed RegionScore when no findings were gathered."""
+    topic_scores: dict[Topic, TopicScore] = {
+        topic: TopicScore(
+            topic=topic,
+            score=0.0,
+            weight=weight,
+            weighted_score=0.0,
+            rationale="No verified findings were recorded for this region.",
+            finding_ids=[],
+        )
+        for topic, weight in TOPIC_WEIGHTS.items()
+    }
+    return RegionScore(
+        region=state.region,
+        overall_score=0.0,
+        summary=f"No findings were recorded to score {state.region}.",
+        topic_scores=topic_scores,
+        cited_finding_ids=[],
+        open_gaps=list(state.open_gaps),
+    )
+
+
+def score_region(
+    analysis: Analysis,
+    state: AgentState,
+    client: Groq | None = None,
+    model: str | None = None,
+) -> RegionScore:
+    """Score a researched region using the weighted formula with cited findings."""
+    if not state.findings:
+        return _empty_region_score(state)
+
+    if client is None:
+        api_key = os.getenv("GROQ_API_KEY")
+        if not api_key:
+            raise RuntimeError(
+                "GROQ_API_KEY is missing from the repository-root .env file"
+            )
+        client = Groq(api_key=api_key)
+
+    if model is None:
+        model = os.getenv("GROQ_MODEL")
+        if not model:
+            raise RuntimeError(
+                "GROQ_MODEL is missing from the repository-root .env file"
+            )
+
+    messages: list[dict[str, str]] = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": build_scoring_prompt(analysis, state, TOPIC_WEIGHTS),
+        },
+    ]
+
+    evaluation: ScoringResponse | None = None
+    last_error = "Scoring response was empty"
+
+    for attempt in range(MAX_SCORING_RETRIES + 1):
+        response = client.chat.completions.create(
+            model=model,
+            max_completion_tokens=1024,
+            messages=messages,
+            response_format={"type": "json_object"},
+            temperature=0,
+        )
+        content = response.choices[0].message.content
+        if not content:
+            last_error = "The scoring model returned an empty response."
+            parsed = None
+        else:
+            try:
+                parsed = ScoringResponse.model_validate_json(content)
+            except ValidationError as exc:
+                last_error = f"Invalid scoring JSON schema: {exc}"
+                parsed = None
+
+        if parsed is not None:
+            validation_errors = _validate_evaluation(parsed, state.findings)
+            if not validation_errors:
+                evaluation = parsed
+                break
+            last_error = " ".join(validation_errors)
+
+        if attempt < MAX_SCORING_RETRIES:
+            if content:
+                messages.append({"role": "assistant", "content": content})
+            messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        f"Your previous scoring response failed validation: {last_error} "
+                        "Return only corrected JSON matching the required schema, citing "
+                        "only exact finding IDs from the Findings list."
+                    ),
+                }
+            )
+
+    if evaluation is None:
+        raise ValueError(
+            f"Failed to produce valid region score for {state.region!r}: {last_error}"
+        )
+
+    raw_scores: dict[Topic, float] = {}
+    topic_scores: dict[Topic, TopicScore] = {}
+    cited_finding_ids: list[str] = []
+
+    for topic, weight in TOPIC_WEIGHTS.items():
+        item: TopicEvaluation = getattr(evaluation, topic)
+        score = round(float(item.score), 2)
+        deduped_ids = list(dict.fromkeys(item.finding_ids))
+        raw_scores[topic] = score
+        topic_scores[topic] = TopicScore(
+            topic=topic,
+            score=score,
+            weight=weight,
+            weighted_score=round(score * weight, 2),
+            rationale=item.rationale.strip(),
+            finding_ids=deduped_ids,
+        )
+        for fid in deduped_ids:
+            if fid not in cited_finding_ids:
+                cited_finding_ids.append(fid)
+
+    return RegionScore(
+        region=state.region,
+        overall_score=calculate_weighted_score(raw_scores),
+        summary=evaluation.summary.strip(),
+        topic_scores=topic_scores,
+        cited_finding_ids=cited_finding_ids,
+        open_gaps=list(state.open_gaps),
+    )

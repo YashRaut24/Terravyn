@@ -9,7 +9,7 @@ from server.agent import (
     has_empty_tool_result,
     retry_instruction,
 )
-from server.schemas import Analysis
+from server.schemas import Analysis, RegionScore, TopicScore
 
 
 class AgentRetryTests(unittest.TestCase):
@@ -37,12 +37,14 @@ class AgentRetryTests(unittest.TestCase):
         self.assertIn("do not guess", exhausted)
 
     @patch.dict(os.environ, {"GROQ_API_KEY": "test-key", "GROQ_MODEL": "test-model"})
+    @patch("server.agent.score_region")
     @patch("server.agent.create_default_router")
     @patch("server.agent.Groq")
     def test_weak_observation_retries_before_accepting_strong_result(
         self,
         groq_factory,
         router_factory,
+        score_region_mock,
     ):
         plan = {
             "regions": [
@@ -138,6 +140,27 @@ class AgentRetryTests(unittest.TestCase):
             "query": "reusable bottle demand",
             "results": [],
         }
+        score_region_mock.return_value = RegionScore(
+            region="North America",
+            overall_score=70.0,
+            summary="Mocked region score",
+            topic_scores={
+                topic: TopicScore(
+                    topic=topic,
+                    score=70.0,
+                    weight=weight,
+                    weighted_score=round(70.0 * weight, 2),
+                    rationale="Mocked rationale",
+                    finding_ids=[],
+                )
+                for topic, weight in (
+                    ("demand", 0.35),
+                    ("competitors", 0.25),
+                    ("regulations", 0.20),
+                    ("distribution", 0.20),
+                )
+            },
+        )
 
         from server.agent import run_analysis
 

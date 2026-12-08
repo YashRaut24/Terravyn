@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from server.prompts import SYSTEM_PROMPT, build_planner_prompt
 from server.schemas import AgentState, Analysis, Finding, ResearchPlan
+from server.scoring import score_region
 from server.tool_router import create_default_router
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -470,6 +471,13 @@ def run_analysis(analysis: Analysis) -> Analysis:
             )
         else:
             state.status = "completed"
+
+        analysis.region_scores[region_plan.region] = score_region(
+            analysis,
+            state,
+            client=client,
+            model=model,
+        )
 
     analysis.status = "awaiting_approval"
     return analysis

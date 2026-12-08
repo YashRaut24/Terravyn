@@ -1,7 +1,8 @@
 import unittest
 
-from server.prompts import SYSTEM_PROMPT, build_planner_prompt
-from server.schemas import Analysis
+from server.prompts import SYSTEM_PROMPT, build_planner_prompt, build_scoring_prompt
+from server.schemas import AgentState, Analysis, Finding
+from server.scoring import TOPIC_WEIGHTS
 
 
 class PromptTests(unittest.TestCase):
@@ -31,6 +32,38 @@ class PromptTests(unittest.TestCase):
         self.assertIn("Return only valid JSON", prompt)
         self.assertIn("official sources", prompt)
         self.assertIn("do not assume the generic mock regulation data", prompt)
+
+    def test_scoring_prompt_includes_findings_weights_and_citation_rules(self):
+        analysis = Analysis(
+            product="Reusable water bottle",
+            price_band="mid-range",
+            target_customer="commuters",
+            regions=["North America"],
+        )
+        finding = Finding(
+            id="f-demand-1",
+            region="North America",
+            topic="demand",
+            claim="Commuters buy insulated reusable bottles.",
+            evidence="Survey indicates strong urban adoption.",
+            source_url="https://example.com/demand",
+            confidence="high",
+        )
+        state = AgentState(
+            region="North America",
+            findings=[finding],
+            open_gaps=["Distribution channel margins not verified"],
+        )
+
+        prompt = build_scoring_prompt(analysis, state, TOPIC_WEIGHTS)
+
+        self.assertIn("f-demand-1", prompt)
+        self.assertIn("0.35", prompt)
+        self.assertIn("0.25", prompt)
+        self.assertIn("0.2", prompt)
+        self.assertIn("Distribution channel margins not verified", prompt)
+        self.assertIn("finding_ids", prompt)
+        self.assertIn("Never invent IDs", prompt)
 
 
 if __name__ == "__main__":

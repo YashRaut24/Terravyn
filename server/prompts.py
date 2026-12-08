@@ -1,6 +1,7 @@
 import json
+from collections.abc import Mapping
 
-from server.schemas import Analysis
+from server.schemas import AgentState, Analysis, Topic
 
 SYSTEM_PROMPT = """\
 You are Terravyn, an evidence-first market-entry research assistant.
@@ -72,4 +73,81 @@ def build_planner_prompt(analysis: Analysis) -> str:
     }
     return PLANNER_PROMPT.format(
         request_json=json.dumps(request, ensure_ascii=False, indent=2)
+    )
+
+
+SCORING_PROMPT = """\
+Evaluate the market-entry opportunity for the target region below using ONLY
+the recorded findings and open gaps. Do not invent facts or finding IDs.
+
+Request:
+{request_json}
+
+Topic Weights (0-100 scale per topic; higher means a stronger opportunity):
+{weights_json}
+
+Scoring Rubric:
+- demand: strength of customer need, market size, and fit with the price band.
+- competitors: room to win and differentiate (100 = low saturation / clear gap,
+  0 = entrenched, crowded competition with no clear edge).
+- regulations: clarity and ease of compliance (100 = straightforward / low
+  regulatory friction, 0 = prohibitive or severe compliance blockers).
+- distribution: viability of sales channels, logistics, and localization.
+
+Findings:
+{findings_json}
+
+Open Gaps:
+{open_gaps_json}
+
+Return only valid JSON in this exact shape:
+{{
+  "demand": {{"score": 0, "rationale": "concise evidence-backed reason", "finding_ids": ["finding-id"]}},
+  "competitors": {{"score": 0, "rationale": "concise evidence-backed reason", "finding_ids": ["finding-id"]}},
+  "regulations": {{"score": 0, "rationale": "concise evidence-backed reason", "finding_ids": ["finding-id"]}},
+  "distribution": {{"score": 0, "rationale": "concise evidence-backed reason", "finding_ids": ["finding-id"]}},
+  "summary": "concise overall assessment referencing key evidence and gaps"
+}}
+
+Requirements:
+- Score every topic from 0 to 100 based strictly on the provided findings and
+  open gaps. Lower scores when evidence is weak, mock/synthetic, conflicting,
+  or gaps remain.
+- Every topic that has findings in the Findings list MUST cite at least one
+  exact matching finding "id" in its "finding_ids" array.
+- Only cite exact "id" values from the Findings list above. Never invent IDs.
+- If a topic has zero findings in the Findings list, set its "finding_ids" to
+  [], score it conservatively (typically 0), and note the missing evidence in
+  "rationale".\
+"""
+
+
+def build_scoring_prompt(
+    analysis: Analysis,
+    state: AgentState,
+    weights: Mapping[Topic, float],
+) -> str:
+    """Build the region scoring prompt from an analysis and region state."""
+    request = {
+        "product": analysis.product,
+        "price_band": analysis.price_band,
+        "target_customer": analysis.target_customer,
+        "region": state.region,
+    }
+    findings = [
+        {
+            "id": finding.id,
+            "topic": finding.topic,
+            "claim": finding.claim,
+            "evidence": finding.evidence,
+            "source_url": finding.source_url,
+            "confidence": finding.confidence,
+        }
+        for finding in state.findings
+    ]
+    return SCORING_PROMPT.format(
+        request_json=json.dumps(request, ensure_ascii=False, indent=2),
+        weights_json=json.dumps(dict(weights), ensure_ascii=False, indent=2),
+        findings_json=json.dumps(findings, ensure_ascii=False, indent=2),
+        open_gaps_json=json.dumps(state.open_gaps, ensure_ascii=False, indent=2),
     )
