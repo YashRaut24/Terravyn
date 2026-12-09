@@ -5,10 +5,14 @@ from dotenv import load_dotenv
 from groq import Groq
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from server.grounding import (
+    CONFIDENCE_RANK,
+    apply_source_rule,
+    filter_grounded_claims,
+)
 from server.prompts import SYSTEM_PROMPT, build_report_prompt
 from server.schemas import (
     Analysis,
-    Confidence,
     Finding,
     MarketEntryPlan,
     RegionEntryPlan,
@@ -17,12 +21,6 @@ from server.schemas import (
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT_DIR / ".env")
-
-CONFIDENCE_RANK: dict[Confidence, int] = {
-    "low": 1,
-    "medium": 2,
-    "high": 3,
-}
 
 MAX_REPORT_RETRIES = 2
 
@@ -306,6 +304,8 @@ def write_plan(
     ]
 
     draft: ReportDraft | None = None
+    removed_key_claims = 0
+    removed_region_claims: dict[str, int] = {}
     last_error = "Report writer returned an empty response"
 
     for attempt in range(MAX_REPORT_RETRIES + 1):
@@ -337,6 +337,38 @@ def write_plan(
                 draft = parsed
                 break
             last_error = " ".join(validation_errors)
+
+            if attempt == MAX_REPORT_RETRIES:
+                filtered_key_claims, removed_key_claims = filter_grounded_claims(
+                    parsed.key_claims,
+                    findings_by_id,
+                )
+                filtered_regions: list[RegionPlanDraft] = []
+                for item in parsed.region_plans:
+                    filtered_claims, removed_count = filter_grounded_claims(
+                        item.claims,
+                        findings_by_id,
+                        expected_region=item.region,
+                    )
+                    if removed_count > 0:
+                        removed_region_claims[item.region] = removed_count
+                    filtered_regions.append(
+                        RegionPlanDraft(
+                            region=item.region,
+                            recommendation=item.recommendation,
+                            claims=filtered_claims,
+                            next_steps=item.next_steps,
+                        )
+                    )
+                candidate = ReportDraft(
+                    executive_summary=parsed.executive_summary,
+                    recommended_region=parsed.recommended_region,
+                    key_claims=filtered_key_claims,
+                    region_plans=filtered_regions,
+                )
+                if not _validate_report_draft(candidate, analysis, findings_by_id):
+                    draft = candidate
+                    break
 
         if attempt < MAX_REPORT_RETRIES:
             if content:
@@ -377,6 +409,18 @@ def write_plan(
         cleaned_steps = [
             step.strip() for step in item.next_steps if step.strip()
         ]
+        open_gaps = list(state.open_gaps) if state else []
+        removed_for_region = removed_region_claims.get(region, 0)
+        if removed_for_region > 0:
+            open_gaps.append(
+                f"Removed {removed_for_region} ungrounded claim(s) "
+                "with no supporting finding."
+            )
+        if removed_key_claims > 0:
+            open_gaps.append(
+                f"Removed {removed_key_claims} ungrounded executive claim(s) "
+                "with no supporting finding."
+            )
         region_plans.append(
             RegionEntryPlan(
                 region=region,
@@ -384,7 +428,7 @@ def write_plan(
                 overall_score=score.overall_score if score else 0.0,
                 recommendation=item.recommendation.strip(),
                 claims=cleaned_claims,
-                open_gaps=list(state.open_gaps) if state else [],
+                open_gaps=open_gaps,
                 next_steps=cleaned_steps,
             )
         )
@@ -411,10 +455,11 @@ def write_plan(
         region_plans=region_plans,
         findings_by_id=findings_by_id,
     )
-    return MarketEntryPlan(
+    report = MarketEntryPlan(
         executive_summary=executive_summary,
         recommended_region=recommended_region,
         key_claims=key_claims,
         region_plans=region_plans,
         markdown=markdown,
     )
+    return apply_source_rule(report, analysis)

@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 from groq import Groq
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from server.grounding import apply_source_rule
 from server.prompts import SYSTEM_PROMPT, build_planner_prompt
 from server.report import write_plan
 from server.schemas import AgentState, Analysis, Finding, ResearchPlan
@@ -480,10 +481,13 @@ def run_analysis(analysis: Analysis) -> Analysis:
             model=model,
         )
 
-    analysis.report = write_plan(
+    analysis.report = apply_source_rule(
+        write_plan(
+            analysis,
+            client=client,
+            model=model,
+        ),
         analysis,
-        client=client,
-        model=model,
     )
     analysis.status = "awaiting_approval"
     return analysis
