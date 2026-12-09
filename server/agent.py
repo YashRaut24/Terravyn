@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 from groq import Groq
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from server.comparison import compare_regions
 from server.grounding import apply_source_rule
 from server.prompts import SYSTEM_PROMPT, build_planner_prompt
 from server.report import write_plan
@@ -145,6 +146,8 @@ def run_analysis(analysis: Analysis) -> Analysis:
             raise ValueError(
                 f"The plan for {region_plan.region!r} is missing research topics"
             )
+
+    for region_plan in plan.regions:
 
         state = analysis.agent_states.get(region_plan.region)
         if state is None:
@@ -481,6 +484,7 @@ def run_analysis(analysis: Analysis) -> Analysis:
             model=model,
         )
 
+    analysis.comparison = compare_regions(analysis)
     analysis.report = apply_source_rule(
         write_plan(
             analysis,

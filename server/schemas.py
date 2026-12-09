@@ -84,6 +84,38 @@ class MarketEntryPlan(Schema):
     generated_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
+
+
+class RegionComparisonRow(Schema):
+    region: str
+    rank: int = Field(ge=1)
+    status: Literal["planning", "researching", "completed", "failed"]
+    overall_score: float = Field(ge=0, le=100)
+    topic_scores: dict[Topic, float]
+    finding_count: int = Field(ge=0)
+    open_gap_count: int = Field(ge=0)
+    cited_finding_ids: list[str] = Field(default_factory=list)
+
+
+class TopicLeader(Schema):
+    topic: Topic
+    leader_region: str | None = None
+    top_score: float = Field(ge=0, le=100)
+    runner_up_region: str | None = None
+    margin: float = Field(ge=0, le=100)
+
+
+class RegionComparison(Schema):
+    regions: list[RegionComparisonRow] = Field(min_length=1)
+    recommended_region: str | None = None
+    runner_up_region: str | None = None
+    score_spread: float = Field(ge=0, le=100)
+    leader_margin: float = Field(ge=0, le=100)
+    topic_leaders: dict[Topic, TopicLeader]
+    markdown_table: str = Field(min_length=1)
+    compared_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
     
 class AgentState(Schema):
     region: str
@@ -105,6 +137,7 @@ class Analysis(Schema):
     ] = "pending"
     agent_states: dict[str, AgentState] = Field(default_factory=dict)
     region_scores: dict[str, RegionScore] = Field(default_factory=dict)
+    comparison: RegionComparison | None = None
     report: MarketEntryPlan | None = None
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)

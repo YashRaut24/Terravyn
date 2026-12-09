@@ -5,6 +5,7 @@ from dotenv import load_dotenv
 from groq import Groq
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from server.comparison import rank_regions
 from server.grounding import (
     CONFIDENCE_RANK,
     apply_source_rule,
@@ -79,6 +80,16 @@ def render_report_markdown(
         lines.extend(["", "### Key Evidence-Backed Claims", ""])
         lines.extend(
             _format_claim_line(claim, findings_by_id) for claim in key_claims
+        )
+
+    if analysis.comparison is not None:
+        lines.extend(
+            [
+                "",
+                "## Region Comparison",
+                "",
+                analysis.comparison.markdown_table,
+            ]
         )
 
     for plan in region_plans:
@@ -204,22 +215,8 @@ def _validate_report_draft(
     return errors
 
 
-def _rank_regions(analysis: Analysis) -> list[str]:
-    return sorted(
-        analysis.regions,
-        key=lambda region: (
-            -(
-                analysis.region_scores[region].overall_score
-                if region in analysis.region_scores
-                else 0.0
-            ),
-            analysis.regions.index(region),
-        ),
-    )
-
-
 def _empty_report(analysis: Analysis) -> MarketEntryPlan:
-    ranked_regions = _rank_regions(analysis)
+    ranked_regions = rank_regions(analysis)
     region_plans: list[RegionEntryPlan] = []
     for rank, region in enumerate(ranked_regions, start=1):
         state = analysis.agent_states.get(region)
@@ -391,7 +388,7 @@ def write_plan(
         )
 
     draft_by_region = {item.region: item for item in draft.region_plans}
-    ranked_regions = _rank_regions(analysis)
+    ranked_regions = rank_regions(analysis)
     region_plans: list[RegionEntryPlan] = []
 
     for rank, region in enumerate(ranked_regions, start=1):
