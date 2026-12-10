@@ -1,3 +1,4 @@
+from collections.abc import Callable
 import json
 import os
 from pathlib import Path
@@ -94,8 +95,18 @@ def has_enough_evidence(
     return required_topics.issubset(covered_topics) and not state.open_gaps
 
 
-def run_analysis(analysis: Analysis) -> Analysis:
+ProgressCallback = Callable[[str, Analysis, dict[str, object]], None]
+
+
+def run_analysis(
+    analysis: Analysis,
+    on_progress: ProgressCallback | None = None,
+) -> Analysis:
     """Plan research, run tools, record findings, and return the updated analysis."""
+    def emit(event: str, **payload: object) -> None:
+        if on_progress is not None:
+            on_progress(event, analysis, payload)
+
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         raise RuntimeError("GROQ_API_KEY is missing from the repository-root .env file")
@@ -147,8 +158,9 @@ def run_analysis(analysis: Analysis) -> Analysis:
                 f"The plan for {region_plan.region!r} is missing research topics"
             )
 
-    for region_plan in plan.regions:
+    emit("plan_created", regions=planned_regions)
 
+    for region_plan in plan.regions:
         state = analysis.agent_states.get(region_plan.region)
         if state is None:
             state = AgentState(region=region_plan.region)
@@ -156,6 +168,7 @@ def run_analysis(analysis: Analysis) -> Analysis:
         state.status = "researching"
         state.questions = region_plan.questions
         state.current_question_index = 0
+        emit("region_started", region=region_plan.region)
         stop_region = False
         stop_reason: str | None = None
         consecutive_tool_failures = 0
@@ -268,18 +281,24 @@ def run_analysis(analysis: Analysis) -> Analysis:
                         )
                         break
 
+                    if observation.claim.strip() and observation.evidence.strip():
+                        recorded_finding = Finding(
+                            region=region_plan.region,
+                            topic=question.topic,
+                            claim=observation.claim,
+                            evidence=observation.evidence,
+                            source_url=observation.source_url,
+                            confidence=observation.confidence,
+                        )
+                        state.findings.append(recorded_finding)
+                        emit(
+                            "finding_recorded",
+                            region=region_plan.region,
+                            topic=question.topic,
+                            finding_id=recorded_finding.id,
+                        )
+
                     if is_weak_observation(observation):
-                        if observation.claim.strip() and observation.evidence.strip():
-                            state.findings.append(
-                                Finding(
-                                    region=region_plan.region,
-                                    topic=question.topic,
-                                    claim=observation.claim,
-                                    evidence=observation.evidence,
-                                    source_url=observation.source_url,
-                                    confidence=observation.confidence,
-                                )
-                            )
                         update_open_gaps(
                             state,
                             [
@@ -290,16 +309,6 @@ def run_analysis(analysis: Analysis) -> Analysis:
                             ],
                         )
                     else:
-                        state.findings.append(
-                            Finding(
-                                region=region_plan.region,
-                                topic=question.topic,
-                                claim=observation.claim,
-                                evidence=observation.evidence,
-                                source_url=observation.source_url,
-                                confidence=observation.confidence,
-                            )
-                        )
                         update_open_gaps(
                             state,
                             observation.open_gaps,
@@ -477,14 +486,25 @@ def run_analysis(analysis: Analysis) -> Analysis:
         else:
             state.status = "completed"
 
-        analysis.region_scores[region_plan.region] = score_region(
+        region_score = score_region(
             analysis,
             state,
             client=client,
             model=model,
         )
+        analysis.region_scores[region_plan.region] = region_score
+        emit(
+            "region_scored",
+            region=region_plan.region,
+            status=state.status,
+            overall_score=region_score.overall_score,
+        )
 
     analysis.comparison = compare_regions(analysis)
+    emit(
+        "comparison_completed",
+        recommended_region=analysis.comparison.recommended_region,
+    )
     analysis.report = apply_source_rule(
         write_plan(
             analysis,
@@ -494,4 +514,9 @@ def run_analysis(analysis: Analysis) -> Analysis:
         analysis,
     )
     analysis.status = "awaiting_approval"
+    emit(
+        "report_completed",
+        status=analysis.status,
+        recommended_region=analysis.report.recommended_region,
+    )
     return analysis

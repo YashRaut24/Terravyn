@@ -2,10 +2,13 @@ from datetime import datetime, timezone
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Topic = Literal["demand", "competitors", "regulations", "distribution"]
 Confidence = Literal["low", "medium", "high"]
+AnalysisStatus = Literal[
+    "pending", "running", "awaiting_approval", "approved", "failed"
+]
 
 
 class Schema(BaseModel):
@@ -132,13 +135,56 @@ class Analysis(Schema):
     price_band: str
     target_customer: str
     regions: list[str] = Field(min_length=1)
-    status: Literal[
-        "pending", "running", "awaiting_approval", "approved", "failed"
-    ] = "pending"
+    status: AnalysisStatus = "pending"
     agent_states: dict[str, AgentState] = Field(default_factory=dict)
     region_scores: dict[str, RegionScore] = Field(default_factory=dict)
     comparison: RegionComparison | None = None
     report: MarketEntryPlan | None = None
+    error: str | None = None
+    approval_note: str | None = None
+    approved_at: datetime | None = None
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
+
+
+class CreateAnalysisRequest(Schema):
+    product: str = Field(min_length=1)
+    price_band: str = Field(min_length=1)
+    target_customer: str = Field(min_length=1)
+    regions: list[str] = Field(min_length=1)
+
+    @field_validator("product", "price_band", "target_customer")
+    @classmethod
+    def _strip_required_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Field must not be blank")
+        return cleaned
+
+    @field_validator("regions")
+    @classmethod
+    def _validate_regions(cls, regions: list[str]) -> list[str]:
+        cleaned_regions: list[str] = []
+        seen: set[str] = set()
+        for region in regions:
+            cleaned = region.strip()
+            if not cleaned:
+                raise ValueError("Region names must not be blank")
+            if cleaned in seen:
+                raise ValueError(f"Duplicate region: {cleaned!r}")
+            seen.add(cleaned)
+            cleaned_regions.append(cleaned)
+        return cleaned_regions
+
+
+class ApproveAnalysisRequest(Schema):
+    note: str | None = None
+
+    @field_validator("note")
+    @classmethod
+    def _strip_optional_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
