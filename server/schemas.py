@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Topic = Literal["demand", "competitors", "regulations", "distribution"]
 Confidence = Literal["low", "medium", "high"]
+TraceKind = Literal["plan", "action", "observation", "decision"]
 AnalysisStatus = Literal[
     "pending", "running", "awaiting_approval", "approved", "failed"
 ]
@@ -129,6 +130,21 @@ class AgentState(Schema):
     questions: list[ResearchQuestion] = Field(default_factory=list)
     current_question_index: int = Field(default=0, ge=0)
 
+
+class TraceEvent(Schema):
+    id: str = Field(default_factory=lambda: str(uuid4()))
+    seq: int = Field(ge=1)
+    kind: TraceKind
+    stage: str
+    region: str | None = None
+    topic: Topic | None = None
+    summary: str
+    details: dict[str, object] = Field(default_factory=dict)
+    timestamp: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+
+
 class Analysis(Schema):
     id: str = Field(default_factory=lambda: str(uuid4()))
     product: str
@@ -140,6 +156,7 @@ class Analysis(Schema):
     region_scores: dict[str, RegionScore] = Field(default_factory=dict)
     comparison: RegionComparison | None = None
     report: MarketEntryPlan | None = None
+    trace: list[TraceEvent] = Field(default_factory=list)
     error: str | None = None
     approval_note: str | None = None
     approved_at: datetime | None = None

@@ -24,6 +24,7 @@ from server.schemas import (
     AnalysisStatus,
     ApproveAnalysisRequest,
     CreateAnalysisRequest,
+    TraceEvent,
 )
 
 ANALYSES_COLLECTION = "analyses"
@@ -151,9 +152,45 @@ def list_analyses_from_db(
     return [_deserialize_analysis(doc) for doc in cursor]
 
 
-def format_sse(event_type: str, data: object) -> str:
+def format_sse(
+    event_type: str,
+    data: object,
+    event_id: str | int | None = None,
+) -> str:
     """Format a server-sent event frame."""
-    return f"event: {event_type}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+    prefix = f"id: {event_id}\n" if event_id is not None else ""
+    return f"{prefix}event: {event_type}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def _trace_sse_payload(
+    analysis_id: str,
+    analysis_status: AnalysisStatus,
+    item: TraceEvent,
+) -> dict[str, object]:
+    return {
+        "id": analysis_id,
+        "status": analysis_status,
+        "seq": item.seq,
+        "trace_id": item.id,
+        "kind": item.kind,
+        "stage": item.stage,
+        "region": item.region,
+        "topic": item.topic,
+        "summary": item.summary,
+        "details": item.details,
+        "timestamp": item.timestamp.isoformat(),
+    }
+
+
+def _parse_last_event_seq(request: Request, after_seq: int) -> int:
+    header_value = request.headers.get("last-event-id")
+    if header_value is None:
+        return after_seq
+    try:
+        parsed = int(header_value.strip())
+    except ValueError:
+        return after_seq
+    return max(after_seq, parsed)
 
 
 def execute_analysis(
@@ -267,10 +304,11 @@ def get_analysis(
 async def stream_analysis(
     analysis_id: str,
     request: Request,
+    after_seq: int = Query(default=0, ge=0),
     db: Database = Depends(get_database),
     broker: AnalysisEventBroker = Depends(get_event_broker),
 ) -> StreamingResponse:
-    """Stream live status and research progress for an analysis over SSE."""
+    """Stream live status and trace events (plan, action, observation, decision) over SSE."""
     initial = load_analysis(db, analysis_id)
     if initial is None:
         raise HTTPException(
@@ -278,9 +316,12 @@ async def stream_analysis(
             detail="Analysis not found",
         )
 
+    start_after_seq = _parse_last_event_seq(request, after_seq)
+
     async def event_generator() -> AsyncIterator[str]:
         loop = asyncio.get_running_loop()
         queue = broker.subscribe(analysis_id, loop)
+        last_sent_seq = start_after_seq
         try:
             current = load_analysis(db, analysis_id)
             if current is None:
@@ -291,6 +332,15 @@ async def stream_analysis(
                 return
 
             yield format_sse("snapshot", current.model_dump(mode="json"))
+            for item in current.trace:
+                if item.seq > last_sent_seq:
+                    yield format_sse(
+                        item.kind,
+                        _trace_sse_payload(current.id, current.status, item),
+                        event_id=item.seq,
+                    )
+                    last_sent_seq = item.seq
+
             if current.status in TERMINAL_RUN_STATUSES:
                 yield format_sse(
                     "done",
@@ -310,6 +360,18 @@ async def stream_analysis(
                     refreshed = load_analysis(db, analysis_id)
                     if refreshed is None:
                         break
+                    for item in refreshed.trace:
+                        if item.seq > last_sent_seq:
+                            yield format_sse(
+                                item.kind,
+                                _trace_sse_payload(
+                                    refreshed.id,
+                                    refreshed.status,
+                                    item,
+                                ),
+                                event_id=item.seq,
+                            )
+                            last_sent_seq = item.seq
                     if refreshed.status in TERMINAL_RUN_STATUSES:
                         yield format_sse(
                             "snapshot",
@@ -323,11 +385,20 @@ async def stream_analysis(
                     yield ": keepalive\n\n"
                     continue
 
-                yield format_sse(event_name, data)
+                seq = data.get("seq")
+                if isinstance(seq, int):
+                    if seq <= last_sent_seq:
+                        continue
+                    last_sent_seq = seq
+                    yield format_sse(event_name, data, event_id=seq)
+                else:
+                    yield format_sse(event_name, data)
+
                 event_status = data.get("status")
                 if (
                     event_status in TERMINAL_RUN_STATUSES
                     or event_name in {"report_completed", "error"}
+                    or data.get("stage") == "report_completed"
                 ):
                     yield format_sse(
                         "done",
