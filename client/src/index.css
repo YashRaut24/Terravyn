@@ -282,6 +282,184 @@ body {
   color: #991b1b;
 }
 
+.trace-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.trace-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.stream-pill {
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: #e2e8f0;
+  color: #334155;
+  white-space: nowrap;
+}
+
+.stream-pill--streaming {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.stream-pill--reconnecting {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.stream-pill--error {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.trace-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.region-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.region-filter select {
+  padding: 0.35rem 0.6rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.45rem;
+  font: inherit;
+  font-size: 0.85rem;
+  background: #ffffff;
+}
+
+.trace-empty {
+  margin-top: 1rem;
+}
+
+.trace-timeline {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.trace-item {
+  padding: 0.75rem 0.9rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+  background: #f8fafc;
+}
+
+.trace-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.trace-item-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.trace-seq {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.trace-kind {
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.trace-kind--plan {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.trace-kind--action {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.trace-kind--observation {
+  background: #ccfbf1;
+  color: #115e59;
+}
+
+.trace-kind--decision {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.trace-stage {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.trace-meta-tag {
+  padding: 0.1rem 0.45rem;
+  border-radius: 0.35rem;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 0.75rem;
+}
+
+.trace-time {
+  font-size: 0.78rem;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.trace-summary {
+  margin: 0.45rem 0 0;
+  font-size: 0.92rem;
+  color: #0f172a;
+}
+
+.trace-details {
+  margin-top: 0.45rem;
+  font-size: 0.82rem;
+  color: #475569;
+}
+
+.trace-details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.trace-details pre {
+  margin: 0.4rem 0 0;
+  padding: 0.6rem;
+  border-radius: 0.4rem;
+  background: #0f172a;
+  color: #e2e8f0;
+  overflow-x: auto;
+  font-size: 0.78rem;
+}
+
 @media (max-width: 640px) {
   .form-grid {
     grid-template-columns: 1fr;

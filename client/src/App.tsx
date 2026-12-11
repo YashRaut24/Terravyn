@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { checkHealth, listAnalyses } from "./api/client";
 import { AnalysisForm } from "./components/AnalysisForm";
+import { LiveTraceView } from "./components/LiveTraceView";
 import type { Analysis } from "./types/analysis";
 
 type ConnectionState = "checking" | "connected" | "disconnected";
@@ -37,14 +38,27 @@ export function App() {
     };
   }, []);
 
-  function handleCreated(analysis: Analysis) {
+  const handleCreated = useCallback((analysis: Analysis) => {
     setAnalyses((prev) => [
       analysis,
       ...prev.filter((item) => item.id !== analysis.id),
     ]);
     setSelectedId(analysis.id);
     setConnection("connected");
-  }
+  }, []);
+
+  const handleAnalysisUpdate = useCallback((updated: Analysis) => {
+    setAnalyses((prev) => {
+      const exists = prev.some((item) => item.id === updated.id);
+      if (!exists) {
+        return [updated, ...prev];
+      }
+      return prev.map((item) => (item.id === updated.id ? updated : item));
+    });
+  }, []);
+
+  const selectedAnalysis =
+    analyses.find((item) => item.id === selectedId) ?? null;
 
   const pillClass =
     connection === "connected"
@@ -72,6 +86,13 @@ export function App() {
       </header>
 
       <AnalysisForm onCreated={handleCreated} />
+
+      {selectedAnalysis && (
+        <LiveTraceView
+          analysis={selectedAnalysis}
+          onAnalysisUpdate={handleAnalysisUpdate}
+        />
+      )}
 
       <section className="card">
         <h2>Recent Analyses</h2>
