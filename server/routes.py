@@ -406,6 +406,55 @@ async def stream_analysis(
     )
 
 
+def apply_approval(
+    analysis: Analysis,
+    note: str | None = None,
+    approved_region: str | None = None,
+) -> TraceEvent:
+    """Transition an awaiting_approval analysis to approved and record a decision trace."""
+    if analysis.status != "awaiting_approval":
+        raise ValueError(
+            f"Analysis cannot be approved from status {analysis.status!r}; "
+            "expected 'awaiting_approval'."
+        )
+
+    if approved_region is not None and approved_region not in analysis.regions:
+        raise LookupError(
+            f"Approved region {approved_region!r} is not in requested regions: "
+            f"{analysis.regions}"
+        )
+
+    selected_region = approved_region
+    if selected_region is None:
+        if analysis.report is not None:
+            selected_region = analysis.report.recommended_region
+        elif analysis.comparison is not None:
+            selected_region = analysis.comparison.recommended_region
+
+    approved_at = datetime.now(timezone.utc)
+    analysis.status = "approved"
+    analysis.approved_at = approved_at
+    analysis.approval_note = note
+    analysis.approved_region = selected_region
+
+    next_seq = (analysis.trace[-1].seq + 1) if analysis.trace else 1
+    suffix = f" for {selected_region}" if selected_region else ""
+    event = TraceEvent(
+        seq=next_seq,
+        kind="decision",
+        stage="user_approved",
+        region=selected_region,
+        summary=f"Analysis approved by user{suffix}.",
+        details={
+            "approved_at": approved_at.isoformat(),
+            "approval_note": note,
+            "approved_region": selected_region,
+        },
+    )
+    analysis.trace.append(event)
+    return event
+
+
 @router.post("/{analysis_id}/approve", response_model=Analysis)
 def approve_analysis(
     analysis_id: str,
@@ -420,22 +469,38 @@ def approve_analysis(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Analysis not found",
         )
-    if analysis.status != "awaiting_approval":
+
+    try:
+        approval_event = apply_approval(
+            analysis,
+            note=payload.note if payload else None,
+            approved_region=payload.approved_region if payload else None,
+        )
+    except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                f"Analysis cannot be approved from status {analysis.status!r}; "
-                "expected 'awaiting_approval'."
-            ),
-        )
+            detail=str(exc),
+        ) from exc
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
 
-    analysis.status = "approved"
-    analysis.approved_at = datetime.now(timezone.utc)
-    analysis.approval_note = payload.note if payload else None
-    save_analysis(db, analysis)
+    save_trace_event(db, analysis.id, approval_event)
+    save_analysis(db, analysis, sync_traces=False)
+    broker.publish(
+        analysis_id,
+        "decision",
+        _trace_sse_payload(analysis.id, analysis.status, approval_event),
+    )
     broker.publish(
         analysis_id,
         "status_changed",
-        {"id": analysis.id, "status": analysis.status},
+        {
+            "id": analysis.id,
+            "status": analysis.status,
+            "approved_region": analysis.approved_region,
+        },
     )
     return analysis

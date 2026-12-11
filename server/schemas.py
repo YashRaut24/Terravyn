@@ -159,6 +159,7 @@ class Analysis(Schema):
     trace: list[TraceEvent] = Field(default_factory=list)
     error: str | None = None
     approval_note: str | None = None
+    approved_region: str | None = None
     approved_at: datetime | None = None
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
@@ -197,10 +198,11 @@ class CreateAnalysisRequest(Schema):
 
 class ApproveAnalysisRequest(Schema):
     note: str | None = None
+    approved_region: str | None = None
 
-    @field_validator("note")
+    @field_validator("note", "approved_region")
     @classmethod
-    def _strip_optional_note(cls, value: str | None) -> str | None:
+    def _strip_optional_text(cls, value: str | None) -> str | None:
         if value is None:
             return None
         cleaned = value.strip()
