@@ -1,0 +1,263 @@
+import json
+import os
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+from fastapi.testclient import TestClient
+
+from server.db import (
+    ANALYSES_COLLECTION,
+    TRACES_COLLECTION,
+    ensure_indexes,
+    list_analyses_from_db,
+    load_analysis,
+    load_traces,
+    save_analysis,
+    save_trace_event,
+)
+from server.main import app
+from server.routes import AnalysisEventBroker, execute_analysis
+from server.schemas import AgentState, Analysis, Finding, TraceEvent
+from server.tests.test_analysis_routes import FakeDatabase
+
+
+def _completion(content: str | None = None) -> SimpleNamespace:
+    message = SimpleNamespace(content=content, tool_calls=None)
+    message.model_dump = Mock(return_value={"role": "assistant"})
+    return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+
+class DatabasePersistenceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.db = FakeDatabase()
+        self.broker = AnalysisEventBroker()
+        app.state.database = self.db
+        app.state.event_broker = self.broker
+        self.client = TestClient(app)
+
+    def tearDown(self) -> None:
+        app.state.database = None
+        app.state.event_broker = None
+
+    def test_ensure_indexes_configures_analyses_and_traces_indexes(self):
+        ensure_indexes(self.db)
+
+        analyses_indexes = self.db[ANALYSES_COLLECTION].indexes
+        traces_indexes = self.db[TRACES_COLLECTION].indexes
+
+        self.assertIn(([("id", 1)], {"unique": True}), analyses_indexes)
+        self.assertIn(([("created_at", -1)], {}), analyses_indexes)
+        self.assertIn(([("analysis_id", 1), ("seq", 1)], {"unique": True}), traces_indexes)
+        self.assertIn(([("analysis_id", 1), ("kind", 1), ("seq", 1)], {}), traces_indexes)
+
+    def test_save_and_load_analysis_stores_analyses_and_traces_separately(self):
+        events = [
+            TraceEvent(
+                seq=seq,
+                kind=("plan", "action", "observation", "decision")[(seq - 1) % 4],
+                stage=f"stage_{seq}",
+                region="North America",
+                topic="demand",
+                summary=f"Trace step {seq}",
+            )
+            for seq in range(1, 13)
+        ]
+        finding = Finding(
+            id="f-1",
+            region="North America",
+            topic="demand",
+            claim="Demand claim",
+            evidence="Evidence",
+            confidence="high",
+        )
+        analysis = Analysis(
+            id="db-analysis-1",
+            product="Reusable bottle",
+            price_band="mid-range",
+            target_customer="commuters",
+            regions=["North America"],
+            status="awaiting_approval",
+            agent_states={
+                "North America": AgentState(
+                    region="North America",
+                    status="completed",
+                    findings=[finding],
+                )
+            },
+            trace=events,
+        )
+
+        save_analysis(self.db, analysis)
+
+        raw_analysis_doc = self.db[ANALYSES_COLLECTION].find_one({"id": "db-analysis-1"})
+        self.assertIsNotNone(raw_analysis_doc)
+        self.assertNotIn("trace", raw_analysis_doc)
+
+        raw_traces = list(self.db[TRACES_COLLECTION].find({"analysis_id": "db-analysis-1"}))
+        self.assertEqual(len(raw_traces), 12)
+
+        loaded = load_analysis(self.db, "db-analysis-1")
+        self.assertIsNotNone(loaded)
+        self.assertEqual([e.seq for e in loaded.trace], list(range(1, 13)))
+        self.assertEqual(loaded.agent_states["North America"].findings[0].id, "f-1")
+
+        listed = list_analyses_from_db(self.db)
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(len(listed[0].trace), 12)
+
+    def test_save_trace_event_upserts_and_filters_by_kind_and_seq(self):
+        first = TraceEvent(seq=1, kind="plan", stage="research_plan", summary="Initial")
+        updated_first = TraceEvent(
+            id=first.id,
+            seq=1,
+            kind="plan",
+            stage="research_plan",
+            summary="Updated",
+        )
+        second = TraceEvent(seq=2, kind="decision", stage="report_completed", summary="Done")
+
+        save_trace_event(self.db, "a-1", first)
+        save_trace_event(self.db, "a-1", updated_first)
+        save_trace_event(self.db, "a-1", second)
+
+        all_traces = load_traces(self.db, "a-1")
+        self.assertEqual(len(all_traces), 2)
+        self.assertEqual(all_traces[0].summary, "Updated")
+
+        decisions = load_traces(self.db, "a-1", kind="decision")
+        self.assertEqual([item.seq for item in decisions], [2])
+
+        after_one = load_traces(self.db, "a-1", after_seq=1)
+        self.assertEqual([item.seq for item in after_one], [2])
+
+    @patch.dict(os.environ, {"GROQ_API_KEY": "test-key", "GROQ_MODEL": "test-model"})
+    @patch("server.agent.create_default_router")
+    @patch("server.agent.Groq")
+    def test_execute_analysis_saves_analysis_and_traces_and_serves_traces_route(
+        self,
+        groq_factory,
+        router_factory,
+    ):
+        plan = {
+            "regions": [
+                {
+                    "region": "North America",
+                    "questions": [
+                        {"topic": topic, "question": f"Research {topic}"}
+                        for topic in ("demand", "competitors", "regulations", "distribution")
+                    ],
+                }
+            ]
+        }
+
+        def fake_create(**kwargs):
+            content = kwargs["messages"][-1]["content"]
+            if "Plan focused market-entry research" in content:
+                return _completion(json.dumps(plan))
+            if "Topic: " in content:
+                topic = next(
+                    line.split("Topic: ", 1)[1].strip()
+                    for line in content.splitlines()
+                    if line.startswith("Topic: ")
+                )
+                return _completion(
+                    json.dumps(
+                        {
+                            "claim": f"{topic} claim",
+                            "evidence": f"{topic} evidence",
+                            "source_url": f"https://example.com/{topic}",
+                            "confidence": "high",
+                            "open_gaps": [],
+                        }
+                    )
+                )
+            if "Topic Weights" in content:
+                findings_section = content.split("Findings:\n", 1)[1].split("\n\nOpen Gaps:", 1)[0]
+                recorded = json.loads(findings_section)
+                by_topic = {item["topic"]: item["id"] for item in recorded}
+                return _completion(
+                    json.dumps(
+                        {
+                            topic: {
+                                "score": 80,
+                                "rationale": f"Scored {topic}",
+                                "finding_ids": [by_topic[topic]],
+                            }
+                            for topic in ("demand", "competitors", "regulations", "distribution")
+                        }
+                        | {"summary": "North America summary"}
+                    )
+                )
+            regions_section = content.split("Region Research & Scores:\n", 1)[1].split(
+                "\n\nReturn only valid JSON", 1
+            )[0]
+            findings = json.loads(regions_section)[0]["findings"]
+            return _completion(
+                json.dumps(
+                    {
+                        "executive_summary": "Ready for entry.",
+                        "recommended_region": "North America",
+                        "key_claims": [
+                            {
+                                "statement": findings[0]["claim"],
+                                "finding_id": findings[0]["id"],
+                                "confidence": "high",
+                            }
+                        ],
+                        "region_plans": [
+                            {
+                                "region": "North America",
+                                "recommendation": "Launch pilot.",
+                                "claims": [
+                                    {
+                                        "statement": f["claim"],
+                                        "finding_id": f["id"],
+                                        "confidence": "high",
+                                    }
+                                    for f in findings
+                                ],
+                                "next_steps": ["Confirm channels."],
+                            }
+                        ],
+                    }
+                )
+            )
+
+        client = groq_factory.return_value
+        client.chat.completions.create.side_effect = fake_create
+        router_factory.return_value.list_tools.return_value = []
+
+        analysis = Analysis(
+            id="exec-db-1",
+            product="Reusable bottle",
+            price_band="mid-range",
+            target_customer="commuters",
+            regions=["North America"],
+        )
+        save_analysis(self.db, analysis)
+
+        execute_analysis(analysis.id, self.db, self.broker)
+
+        persisted = load_analysis(self.db, "exec-db-1")
+        self.assertIsNotNone(persisted)
+        self.assertEqual(persisted.status, "awaiting_approval")
+        self.assertGreater(len(persisted.trace), 0)
+
+        stored_traces = load_traces(self.db, "exec-db-1")
+        self.assertEqual(len(stored_traces), len(persisted.trace))
+
+        route_traces = self.client.get("/api/analyses/exec-db-1/traces")
+        self.assertEqual(route_traces.status_code, 200)
+        self.assertEqual(len(route_traces.json()), len(stored_traces))
+
+        decision_traces = self.client.get("/api/analyses/exec-db-1/traces?kind=decision")
+        self.assertEqual(decision_traces.status_code, 200)
+        self.assertTrue(all(item["kind"] == "decision" for item in decision_traces.json()))
+
+        missing_traces = self.client.get("/api/analyses/missing/traces")
+        self.assertEqual(missing_traces.status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

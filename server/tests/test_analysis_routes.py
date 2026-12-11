@@ -21,7 +21,11 @@ class FakeCursor:
         reverse = direction < 0
         self._docs = sorted(
             self._docs,
-            key=lambda doc: str(doc.get(field, "")),
+            key=lambda doc: (
+                (0, float(val))
+                if isinstance((val := doc.get(field, "")), (int, float))
+                else (1, str(val))
+            ),
             reverse=reverse,
         )
         return self
@@ -37,7 +41,15 @@ class FakeCursor:
 class FakeCollection:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._docs: dict[str, dict[str, object]] = {}
+        self._docs: list[dict[str, object]] = []
+        self.indexes: list[tuple[list[tuple[str, int]], dict[str, object]]] = []
+
+    def create_index(self, keys: list[tuple[str, int]], **kwargs: object) -> None:
+        self.indexes.append((list(keys), dict(kwargs)))
+
+    @staticmethod
+    def _matches(doc: dict[str, object], query: dict[str, object]) -> bool:
+        return all(doc.get(key) == value for key, value in query.items())
 
     def replace_one(
         self,
@@ -45,25 +57,28 @@ class FakeCollection:
         replacement: dict[str, object],
         upsert: bool = False,
     ) -> None:
-        doc_id = str(filter_query["id"])
         with self._lock:
-            if doc_id not in self._docs and not upsert:
-                return
-            self._docs[doc_id] = deepcopy(replacement)
+            for index, existing in enumerate(self._docs):
+                if self._matches(existing, filter_query):
+                    self._docs[index] = deepcopy(replacement)
+                    return
+            if upsert:
+                self._docs.append(deepcopy(replacement))
 
     def find_one(self, filter_query: dict[str, object]) -> dict[str, object] | None:
-        doc_id = str(filter_query["id"])
         with self._lock:
-            doc = self._docs.get(doc_id)
-            return deepcopy(doc) if doc is not None else None
+            for doc in self._docs:
+                if self._matches(doc, filter_query):
+                    return deepcopy(doc)
+        return None
 
     def find(self, query: dict[str, object] | None = None) -> FakeCursor:
         query = query or {}
         with self._lock:
             matches = [
                 deepcopy(doc)
-                for doc in self._docs.values()
-                if all(doc.get(key) == value for key, value in query.items())
+                for doc in self._docs
+                if self._matches(doc, query)
             ]
         return FakeCursor(matches)
 

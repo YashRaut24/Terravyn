@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 import json
 import threading
@@ -18,16 +18,25 @@ from fastapi.responses import StreamingResponse
 from pymongo.database import Database
 
 from server.agent import run_analysis
-from server.db import database as default_database
+from server.db import (
+    ANALYSES_COLLECTION,
+    TRACES_COLLECTION,
+    database as default_database,
+    list_analyses_from_db,
+    load_analysis,
+    load_traces,
+    save_analysis,
+    save_trace_event,
+)
 from server.schemas import (
     Analysis,
     AnalysisStatus,
     ApproveAnalysisRequest,
     CreateAnalysisRequest,
     TraceEvent,
+    TraceKind,
 )
 
-ANALYSES_COLLECTION = "analyses"
 TERMINAL_RUN_STATUSES = {"awaiting_approval", "approved", "failed"}
 
 router = APIRouter(prefix="/api/analyses", tags=["analyses"])
@@ -106,52 +115,6 @@ def get_event_broker(request: Request) -> AnalysisEventBroker:
     return broker
 
 
-def _serialize_analysis(analysis: Analysis) -> dict[str, object]:
-    doc = analysis.model_dump(mode="json")
-    doc["_id"] = analysis.id
-    return doc
-
-
-def _deserialize_analysis(doc: Mapping[str, object]) -> Analysis:
-    payload = {key: value for key, value in doc.items() if key != "_id"}
-    return Analysis.model_validate(payload)
-
-
-def save_analysis(db: Database, analysis: Analysis) -> None:
-    """Persist an analysis snapshot in the analyses collection."""
-    db[ANALYSES_COLLECTION].replace_one(
-        {"id": analysis.id},
-        _serialize_analysis(analysis),
-        upsert=True,
-    )
-
-
-def load_analysis(db: Database, analysis_id: str) -> Analysis | None:
-    """Load one analysis by ID, or return None if missing."""
-    doc = db[ANALYSES_COLLECTION].find_one({"id": analysis_id})
-    if doc is None:
-        return None
-    return _deserialize_analysis(doc)
-
-
-def list_analyses_from_db(
-    db: Database,
-    status_filter: AnalysisStatus | None = None,
-    limit: int = 50,
-) -> list[Analysis]:
-    """List analyses ordered newest first, optionally filtered by status."""
-    query: dict[str, object] = {}
-    if status_filter is not None:
-        query["status"] = status_filter
-    cursor = (
-        db[ANALYSES_COLLECTION]
-        .find(query)
-        .sort("created_at", -1)
-        .limit(limit)
-    )
-    return [_deserialize_analysis(doc) for doc in cursor]
-
-
 def format_sse(
     event_type: str,
     data: object,
@@ -217,7 +180,15 @@ def execute_analysis(
         updated_analysis: Analysis,
         payload: dict[str, object],
     ) -> None:
-        save_analysis(db, updated_analysis)
+        seq = payload.get("seq")
+        if isinstance(seq, int) and updated_analysis.trace:
+            matching_event = next(
+                (item for item in reversed(updated_analysis.trace) if item.seq == seq),
+                None,
+            )
+            if matching_event is not None:
+                save_trace_event(db, updated_analysis.id, matching_event)
+        save_analysis(db, updated_analysis, sync_traces=False)
         broker.publish(
             analysis_id,
             event_name,
@@ -298,6 +269,23 @@ def get_analysis(
             detail="Analysis not found",
         )
     return analysis
+
+
+@router.get("/{analysis_id}/traces", response_model=list[TraceEvent])
+def get_analysis_traces(
+    analysis_id: str,
+    kind: TraceKind | None = Query(default=None),
+    after_seq: int = Query(default=0, ge=0),
+    db: Database = Depends(get_database),
+) -> list[TraceEvent]:
+    """Fetch persisted trace events for an analysis from MongoDB."""
+    analysis = load_analysis(db, analysis_id)
+    if analysis is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Analysis not found",
+        )
+    return load_traces(db, analysis_id, kind=kind, after_seq=after_seq)
 
 
 @router.get("/{analysis_id}/stream")
