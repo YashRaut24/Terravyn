@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { checkHealth, listAnalyses } from "./api/client";
+import { AnalysisForm } from "./components/AnalysisForm";
 import type { Analysis } from "./types/analysis";
 
 type ConnectionState = "checking" | "connected" | "disconnected";
@@ -8,6 +9,7 @@ type ConnectionState = "checking" | "connected" | "disconnected";
 export function App() {
   const [connection, setConnection] = useState<ConnectionState>("checking");
   const [analyses, setAnalyses] = useState<Analysis[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -20,6 +22,9 @@ export function App() {
         const recent = await listAnalyses({ limit: 10 });
         if (!active) return;
         setAnalyses(recent);
+        if (recent.length > 0) {
+          setSelectedId(recent[0].id);
+        }
       } catch {
         if (!active) return;
         setConnection("disconnected");
@@ -31,6 +36,15 @@ export function App() {
       active = false;
     };
   }, []);
+
+  function handleCreated(analysis: Analysis) {
+    setAnalyses((prev) => [
+      analysis,
+      ...prev.filter((item) => item.id !== analysis.id),
+    ]);
+    setSelectedId(analysis.id);
+    setConnection("connected");
+  }
 
   const pillClass =
     connection === "connected"
@@ -57,15 +71,37 @@ export function App() {
         </span>
       </header>
 
+      <AnalysisForm onCreated={handleCreated} />
+
       <section className="card">
         <h2>Recent Analyses</h2>
         {analyses.length === 0 ? (
-          <p>No analyses recorded yet.</p>
+          <p className="muted-text">No analyses recorded yet.</p>
         ) : (
-          <ul>
+          <ul className="analysis-list">
             {analyses.map((item) => (
-              <li key={item.id}>
-                <strong>{item.product}</strong> — {item.regions.join(", ")} ({item.status})
+              <li
+                key={item.id}
+                className={`analysis-list-item ${
+                  item.id === selectedId ? "analysis-list-item--active" : ""
+                }`}
+              >
+                <button
+                  type="button"
+                  className="analysis-list-button"
+                  onClick={() => setSelectedId(item.id)}
+                >
+                  <div>
+                    <strong>{item.product}</strong>
+                    <span className="analysis-meta">
+                      {item.price_band} · {item.target_customer} ·{" "}
+                      {item.regions.join(", ")}
+                    </span>
+                  </div>
+                  <span className={`badge badge--${item.status}`}>
+                    {item.status}
+                  </span>
+                </button>
               </li>
             ))}
           </ul>
