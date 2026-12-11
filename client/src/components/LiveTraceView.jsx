@@ -1,35 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { getAnalysis, getAnalysisStreamUrl } from "../api/client";
-import type { Analysis, Topic, TraceEvent, TraceKind } from "../types/analysis";
 
-interface LiveTraceViewProps {
-  analysis: Analysis;
-  onAnalysisUpdate: (updated: Analysis) => void;
-}
+const TRACE_KINDS = ["plan", "action", "observation", "decision"];
 
-type StreamState = "idle" | "streaming" | "reconnecting" | "closed" | "error";
-
-interface SseTracePayload {
-  seq?: number;
-  trace_id?: string;
-  kind?: TraceKind;
-  stage?: string;
-  region?: string | null;
-  topic?: Topic | null;
-  summary?: string;
-  details?: Record<string, unknown>;
-  timestamp?: string;
-  status?: Analysis["status"];
-}
-
-const TRACE_KINDS: TraceKind[] = ["plan", "action", "observation", "decision"];
-
-function mergeTraceEvents(
-  existing: TraceEvent[],
-  incoming: TraceEvent[]
-): TraceEvent[] {
-  const bySeq = new Map<number, TraceEvent>();
+function mergeTraceEvents(existing, incoming) {
+  const bySeq = new Map();
   for (const item of existing) {
     bySeq.set(item.seq, item);
   }
@@ -39,7 +15,7 @@ function mergeTraceEvents(
   return Array.from(bySeq.values()).sort((a, b) => a.seq - b.seq);
 }
 
-function toTraceEvent(payload: SseTracePayload): TraceEvent | null {
+function toTraceEvent(payload) {
   if (
     typeof payload.seq !== "number" ||
     !payload.kind ||
@@ -61,7 +37,7 @@ function toTraceEvent(payload: SseTracePayload): TraceEvent | null {
   };
 }
 
-function formatTime(iso: string): string {
+function formatTime(iso) {
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return iso;
   return parsed.toLocaleTimeString([], {
@@ -71,29 +47,26 @@ function formatTime(iso: string): string {
   });
 }
 
-function hasDetails(details: Record<string, unknown>): boolean {
-  return Object.keys(details).length > 0;
+function hasDetails(details) {
+  return Boolean(details) && Object.keys(details).length > 0;
 }
 
-export function LiveTraceView({
-  analysis,
-  onAnalysisUpdate,
-}: LiveTraceViewProps) {
-  const [events, setEvents] = useState<TraceEvent[]>(analysis.trace);
-  const [streamState, setStreamState] = useState<StreamState>("idle");
-  const [kindFilter, setKindFilter] = useState<TraceKind | "all">("all");
-  const [regionFilter, setRegionFilter] = useState<string>("all");
-  const [streamError, setStreamError] = useState<string | null>(null);
+export function LiveTraceView({ analysis, onAnalysisUpdate }) {
+  const [events, setEvents] = useState(analysis.trace ?? []);
+  const [streamState, setStreamState] = useState("idle");
+  const [kindFilter, setKindFilter] = useState("all");
+  const [regionFilter, setRegionFilter] = useState("all");
+  const [streamError, setStreamError] = useState(null);
 
   useEffect(() => {
-    setEvents(analysis.trace);
+    setEvents(analysis.trace ?? []);
     setStreamError(null);
     setKindFilter("all");
     setRegionFilter("all");
   }, [analysis.id]);
 
   useEffect(() => {
-    if (analysis.trace.length > 0) {
+    if (analysis.trace && analysis.trace.length > 0) {
       setEvents((prev) => mergeTraceEvents(prev, analysis.trace));
     }
   }, [analysis.trace]);
@@ -115,10 +88,10 @@ export function LiveTraceView({
     const streamUrl = getAnalysisStreamUrl(analysis.id);
     const source = new EventSource(streamUrl);
 
-    function handleSnapshot(event: MessageEvent<string>) {
+    function handleSnapshot(event) {
       if (cancelled) return;
       try {
-        const snapshot = JSON.parse(event.data) as Analysis;
+        const snapshot = JSON.parse(event.data);
         setEvents((prev) => mergeTraceEvents(prev, snapshot.trace ?? []));
         onAnalysisUpdate(snapshot);
       } catch {
@@ -126,10 +99,10 @@ export function LiveTraceView({
       }
     }
 
-    function handleTrace(event: MessageEvent<string>) {
+    function handleTrace(event) {
       if (cancelled) return;
       try {
-        const payload = JSON.parse(event.data) as SseTracePayload;
+        const payload = JSON.parse(event.data);
         const traceEvent = toTraceEvent(payload);
         if (traceEvent) {
           setEvents((prev) => mergeTraceEvents(prev, [traceEvent]));
@@ -140,16 +113,13 @@ export function LiveTraceView({
       }
     }
 
-    function handleStatusChanged(event: MessageEvent<string>) {
+    function handleStatusChanged(event) {
       if (cancelled) return;
       try {
-        const payload = JSON.parse(event.data) as {
-          analysis?: Analysis;
-          status?: Analysis["status"];
-        };
+        const payload = JSON.parse(event.data);
         if (payload.analysis) {
           setEvents((prev) =>
-            mergeTraceEvents(prev, payload.analysis?.trace ?? [])
+            mergeTraceEvents(prev, payload.analysis.trace ?? [])
           );
           onAnalysisUpdate(payload.analysis);
         }
@@ -166,7 +136,7 @@ export function LiveTraceView({
       try {
         const latest = await getAnalysis(analysis.id);
         if (!cancelled) {
-          setEvents((prev) => mergeTraceEvents(prev, latest.trace));
+          setEvents((prev) => mergeTraceEvents(prev, latest.trace ?? []));
           onAnalysisUpdate(latest);
         }
       } catch {
@@ -174,11 +144,11 @@ export function LiveTraceView({
       }
     }
 
-    function handleStreamError(event: Event) {
+    function handleStreamError(event) {
       if (cancelled || finished) return;
-      if (event instanceof MessageEvent && typeof event.data === "string") {
+      if (typeof event.data === "string") {
         try {
-          const payload = JSON.parse(event.data) as { error?: string };
+          const payload = JSON.parse(event.data);
           if (payload.error) {
             setStreamError(payload.error);
             setStreamState("error");
@@ -187,7 +157,7 @@ export function LiveTraceView({
             void getAnalysis(analysis.id)
               .then((latest) => {
                 if (!cancelled) {
-                  setEvents((prev) => mergeTraceEvents(prev, latest.trace));
+                  setEvents((prev) => mergeTraceEvents(prev, latest.trace ?? []));
                   onAnalysisUpdate(latest);
                 }
               })
@@ -218,7 +188,7 @@ export function LiveTraceView({
   }, [analysis.id, isActiveRun, onAnalysisUpdate]);
 
   const countsByKind = useMemo(() => {
-    const counts: Record<TraceKind, number> = {
+    const counts = {
       plan: 0,
       action: 0,
       observation: 0,

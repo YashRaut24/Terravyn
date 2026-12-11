@@ -3,14 +3,11 @@ import { useCallback, useEffect, useState } from "react";
 import { checkHealth, listAnalyses } from "./api/client";
 import { AnalysisForm } from "./components/AnalysisForm";
 import { LiveTraceView } from "./components/LiveTraceView";
-import type { Analysis } from "./types/analysis";
-
-type ConnectionState = "checking" | "connected" | "disconnected";
 
 export function App() {
-  const [connection, setConnection] = useState<ConnectionState>("checking");
-  const [analyses, setAnalyses] = useState<Analysis[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [connection, setConnection] = useState("checking");
+  const [analyses, setAnalyses] = useState([]);
+  const [selectedId, setSelectedId] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -38,7 +35,7 @@ export function App() {
     };
   }, []);
 
-  const handleCreated = useCallback((analysis: Analysis) => {
+  const handleCreated = useCallback((analysis) => {
     setAnalyses((prev) => [
       analysis,
       ...prev.filter((item) => item.id !== analysis.id),
@@ -47,7 +44,7 @@ export function App() {
     setConnection("connected");
   }, []);
 
-  const handleAnalysisUpdate = useCallback((updated: Analysis) => {
+  const handleAnalysisUpdate = useCallback((updated) => {
     setAnalyses((prev) => {
       const exists = prev.some((item) => item.id === updated.id);
       if (!exists) {

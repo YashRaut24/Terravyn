@@ -1,0 +1,54 @@
+import axios from "axios";
+
+const baseURL = import.meta.env.VITE_API_BASE_URL ?? "";
+
+export const apiClient = axios.create({
+  baseURL,
+  headers: {
+    "Content-Type": "application/json",
+  },
+});
+
+export async function checkHealth() {
+  const { data } = await apiClient.get("/health");
+  return data;
+}
+
+export async function createAnalysis(payload) {
+  const { data } = await apiClient.post("/api/analyses", payload);
+  return data;
+}
+
+export async function listAnalyses(params) {
+  const { data } = await apiClient.get("/api/analyses", { params });
+  return data;
+}
+
+export async function getAnalysis(analysisId) {
+  const { data } = await apiClient.get(
+    `/api/analyses/${encodeURIComponent(analysisId)}`
+  );
+  return data;
+}
+
+export async function getAnalysisTraces(analysisId, params) {
+  const { data } = await apiClient.get(
+    `/api/analyses/${encodeURIComponent(analysisId)}/traces`,
+    { params }
+  );
+  return data;
+}
+
+export async function approveAnalysis(analysisId, payload) {
+  const { data } = await apiClient.post(
+    `/api/analyses/${encodeURIComponent(analysisId)}/approve`,
+    payload ?? {}
+  );
+  return data;
+}
+
+export function getAnalysisStreamUrl(analysisId, afterSeq = 0) {
+  const path = `/api/analyses/${encodeURIComponent(analysisId)}/stream`;
+  const query = afterSeq > 0 ? `?after_seq=${afterSeq}` : "";
+  return `${baseURL}${path}${query}`;
+}

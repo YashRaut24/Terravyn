@@ -1,8 +1,7 @@
-import { FormEvent, KeyboardEvent, useState } from "react";
+import { useState } from "react";
 import axios from "axios";
 
 import { createAnalysis } from "../api/client";
-import type { Analysis } from "../types/analysis";
 
 const SUGGESTED_REGIONS = [
   "North America",
@@ -13,11 +12,7 @@ const SUGGESTED_REGIONS = [
 
 const SUGGESTED_PRICE_BANDS = ["budget", "mid-range", "premium", "enterprise"];
 
-interface AnalysisFormProps {
-  onCreated: (analysis: Analysis) => void;
-}
-
-function extractApiError(error: unknown): string {
+function extractApiError(error) {
   if (axios.isAxiosError(error)) {
     const detail = error.response?.data?.detail;
     if (typeof detail === "string" && detail.trim()) {
@@ -37,16 +32,16 @@ function extractApiError(error: unknown): string {
   return "Failed to create analysis.";
 }
 
-export function AnalysisForm({ onCreated }: AnalysisFormProps) {
+export function AnalysisForm({ onCreated }) {
   const [product, setProduct] = useState("");
   const [priceBand, setPriceBand] = useState("mid-range");
   const [targetCustomer, setTargetCustomer] = useState("");
-  const [regions, setRegions] = useState<string[]>(["North America", "Western Europe"]);
+  const [regions, setRegions] = useState(["North America", "Western Europe"]);
   const [customRegion, setCustomRegion] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
-  function toggleRegion(region: string) {
+  function toggleRegion(region) {
     setError(null);
     setRegions((prev) =>
       prev.includes(region)
@@ -63,14 +58,14 @@ export function AnalysisForm({ onCreated }: AnalysisFormProps) {
     setCustomRegion("");
   }
 
-  function handleCustomRegionKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+  function handleCustomRegionKeyDown(event) {
     if (event.key === "Enter") {
       event.preventDefault();
       addCustomRegion();
     }
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event) {
     event.preventDefault();
     setError(null);
 
