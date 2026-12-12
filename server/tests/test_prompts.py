@@ -4,6 +4,7 @@ from server.prompts import (
     SYSTEM_PROMPT,
     build_planner_prompt,
     build_report_prompt,
+    build_research_prompt,
     build_scoring_prompt,
 )
 from server.schemas import AgentState, Analysis, Finding, RegionScore, TopicScore
@@ -37,6 +38,31 @@ class PromptTests(unittest.TestCase):
         self.assertIn("Return only valid JSON", prompt)
         self.assertIn("official sources", prompt)
         self.assertIn("do not assume the generic mock regulation data", prompt)
+        self.assertIn("4 to 6 total questions per region", prompt)
+
+    def test_research_prompt_sets_budget_fallback_and_confidence_rules(self):
+        analysis = Analysis(
+            product="Reusable water bottle",
+            price_band="mid-range",
+            target_customer="commuters",
+            regions=["North America"],
+        )
+
+        prompt = build_research_prompt(
+            analysis,
+            region="North America",
+            topic="demand",
+            question="What is commuter demand in North America?",
+            max_tool_calls=15,
+        )
+
+        self.assertIn("Topic: demand", prompt)
+        self.assertIn("Question: What is commuter demand in North America?", prompt)
+        self.assertIn("within 15 total tool calls", prompt)
+        self.assertIn("HTTP 403", prompt)
+        self.assertIn("empty results", prompt)
+        self.assertIn("synthetic_mock", prompt)
+        self.assertIn("no extra fields", prompt)
 
     def test_scoring_prompt_includes_findings_weights_and_citation_rules(self):
         analysis = Analysis(
@@ -69,6 +95,8 @@ class PromptTests(unittest.TestCase):
         self.assertIn("Distribution channel margins not verified", prompt)
         self.assertIn("finding_ids", prompt)
         self.assertIn("Never invent IDs", prompt)
+        self.assertIn("Calibration Bands", prompt)
+        self.assertIn('whose "topic" matches that topic', prompt)
 
     def test_report_prompt_includes_scores_findings_and_confidence_rules(self):
         finding = Finding(
@@ -126,6 +154,8 @@ class PromptTests(unittest.TestCase):
         self.assertIn("finding_id", prompt)
         self.assertIn("confidence", prompt)
         self.assertIn("Never assign a higher confidence", prompt)
+        self.assertIn("removed by the", prompt)
+        self.assertIn("matches region_plans[i].region", prompt)
 
 
 if __name__ == "__main__":
