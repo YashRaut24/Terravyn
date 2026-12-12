@@ -1,0 +1,746 @@
+{
+  "version": "1.0",
+  "scenarios": [
+    {
+      "id": "scn-01-single-region-strong",
+      "name": "Single Region Strong Opportunity",
+      "description": "North America commuter bottle launch with verified web evidence across all 4 topics.",
+      "input": {
+        "product": "Insulated reusable water bottle",
+        "price_band": "mid-range",
+        "target_customer": "Urban commuters",
+        "regions": ["North America"]
+      },
+      "mock_tools": {
+        "web_search": {
+          "North America commuter reusable bottle demand": {
+            "query": "North America commuter reusable bottle demand",
+            "results": [
+              {
+                "title": "US Reusable Drinkware Market Report",
+                "snippet": "Urban commuter adoption of insulated bottles grew 14% YoY in the $25-$45 segment.",
+                "url": "https://example.com/na-bottle-demand"
+              }
+            ]
+          }
+        }
+      },
+      "mock_llm": {
+        "plan": {
+          "regions": [
+            {
+              "region": "North America",
+              "questions": [
+                {"topic": "demand", "question": "What is urban commuter demand in North America?"},
+                {"topic": "competitors", "question": "Who are the main mid-range bottle competitors?"},
+                {"topic": "regulations", "question": "What food-contact labeling rules apply?"},
+                {"topic": "distribution", "question": "Which retail and DTC channels are viable?"}
+              ]
+            }
+          ]
+        },
+        "research": {
+          "North America": {
+            "demand": [
+              {
+                "tool_call": {"name": "web_search", "arguments": {"query": "North America commuter reusable bottle demand", "max_results": 1}},
+                "observation": {
+                  "claim": "Strong commuter demand for insulated bottles in the mid-range segment.",
+                  "evidence": "Urban commuter adoption grew 14% YoY in the $25-$45 price band.",
+                  "source_url": "https://example.com/na-bottle-demand",
+                  "confidence": "high",
+                  "open_gaps": []
+                }
+              }
+            ],
+            "competitors": [
+              {
+                "observation": {
+                  "claim": "Established incumbents exist but leave room for commuter-focused cup-holder fit.",
+                  "evidence": "Market scan shows broad lifestyle brands without transit-specific sizing.",
+                  "source_url": "https://example.com/na-bottle-competitors",
+                  "confidence": "medium",
+                  "open_gaps": []
+                }
+              }
+            ],
+            "regulations": [
+              {
+                "observation": {
+                  "claim": "FDA food-contact material compliance and Prop 65 labeling are standard.",
+                  "evidence": "Stainless steel BPA-free bottles follow straightforward food-contact rules.",
+                  "source_url": "https://example.com/na-fda-drinkware",
+                  "confidence": "high",
+                  "open_gaps": []
+                }
+              }
+            ],
+            "distribution": [
+              {
+                "observation": {
+                  "claim": "Specialty transit retail and online marketplaces provide immediate reach.",
+                  "evidence": "Major marketplaces and commuter retail chains stock mid-range drinkware.",
+                  "source_url": "https://example.com/na-distribution",
+                  "confidence": "high",
+                  "open_gaps": []
+                }
+              }
+            ]
+          }
+        },
+        "scores": {
+          "North America": {
+            "demand": {"score": 88, "rationale": "Strong 14% YoY commuter growth."},
+            "competitors": {"score": 72, "rationale": "Clear ergonomic niche against incumbents."},
+            "regulations": {"score": 85, "rationale": "Standard FDA food-contact compliance."},
+            "distribution": {"score": 82, "rationale": "Accessible DTC and retail channels."},
+            "summary": "North America is a strong, well-evidenced launch market."
+          }
+        },
+        "report": {
+          "executive_summary": "North America presents a high-readiness opportunity for mid-range commuter bottles.",
+          "recommended_region": "North America",
+          "use_findings": {
+            "key_topics": ["demand", "regulations"],
+            "region_topics": {
+              "North America": ["demand", "competitors", "regulations", "distribution"]
+            }
+          }
+        }
+      },
+      "expected": {
+        "final_status": "awaiting_approval",
+        "recommended_region": "North America",
+        "region_order": ["North America"],
+        "region_statuses": {"North America": "completed"},
+        "score_ranges": {"North America": [80.0, 86.0]},
+        "min_findings": {"North America": 4},
+        "max_open_gaps": {"North America": 0},
+        "required_trace_stages": ["research_plan", "tool_call", "tool_result", "finding_recorded", "region_scored", "report_completed"],
+        "assert_all_claims_grounded": true,
+        "assert_confidence_bounded": true
+      }
+    },
+    {
+      "id": "scn-02-multi-region-winner",
+      "name": "Two-Region Comparison with Clear Winner",
+      "description": "Compares North America and Western Europe for a smart energy monitor; Western Europe wins on demand and regulatory incentives.",
+      "input": {
+        "product": "Smart home energy monitor",
+        "price_band": "mid-range",
+        "target_customer": "Residential homeowners",
+        "regions": ["North America", "Western Europe"]
+      },
+      "mock_tools": {},
+      "mock_llm": {
+        "plan": {
+          "regions": [
+            {
+              "region": "North America",
+              "questions": [
+                {"topic": "demand", "question": "What is homeowner demand in North America?"},
+                {"topic": "competitors", "question": "What energy monitor competitors operate in North America?"},
+                {"topic": "regulations", "question": "What UL/FCC certifications apply?"},
+                {"topic": "distribution", "question": "What electrical and retail channels exist?"}
+              ]
+            },
+            {
+              "region": "Western Europe",
+              "questions": [
+                {"topic": "demand", "question": "What is homeowner demand in Western Europe?"},
+                {"topic": "competitors", "question": "Who competes in Western Europe smart energy?"},
+                {"topic": "regulations", "question": "What CE and smart-meter standards apply?"},
+                {"topic": "distribution", "question": "What utility and retail partnerships exist?"}
+              ]
+            }
+          ]
+        },
+        "research": {
+          "North America": {
+            "demand": [{"observation": {"claim": "Moderate homeowner adoption driven by peak-rate tariffs.", "evidence": "Utility pilot reports show steady demand.", "source_url": "https://example.com/na-energy-demand", "confidence": "medium", "open_gaps": []}}],
+            "competitors": [{"observation": {"claim": "Crowded DIY energy monitor market.", "evidence": "Several entrenched brands dominate online retail.", "source_url": "https://example.com/na-energy-comp", "confidence": "high", "open_gaps": []}}],
+            "regulations": [{"observation": {"claim": "UL and FCC certification required for panel installation.", "evidence": "Standard electrical compliance path.", "source_url": "https://example.com/na-energy-reg", "confidence": "high", "open_gaps": []}}],
+            "distribution": [{"observation": {"claim": "Hardware retail and electrician wholesalers available.", "evidence": "Big-box home improvement chains carry monitors.", "source_url": "https://example.com/na-energy-dist", "confidence": "medium", "open_gaps": []}}]
+          },
+          "Western Europe": {
+            "demand": [{"observation": {"claim": "High electricity costs drive rapid homeowner demand.", "evidence": "EU residential energy efficiency adoption rose 28%.", "source_url": "https://example.com/eu-energy-demand", "confidence": "high", "open_gaps": []}}],
+            "competitors": [{"observation": {"claim": "Fragmented local competitors leave room for plug-and-play UX.", "evidence": "Most alternatives focus on B2B installers.", "source_url": "https://example.com/eu-energy-comp", "confidence": "high", "open_gaps": []}}],
+            "regulations": [{"observation": {"claim": "CE marking and EU smart-meter HAN port standards are well documented.", "evidence": "Official EU guidance specifies HAN interface specs.", "source_url": "https://example.com/eu-energy-reg", "confidence": "high", "open_gaps": []}}],
+            "distribution": [{"observation": {"claim": "Utility bundle programs and electronics retailers accelerate reach.", "evidence": "Regional utilities co-market energy monitors.", "source_url": "https://example.com/eu-energy-dist", "confidence": "high", "open_gaps": []}}]
+          }
+        },
+        "scores": {
+          "North America": {
+            "demand": {"score": 68, "rationale": "Moderate tariff-driven demand."},
+            "competitors": {"score": 52, "rationale": "Crowded incumbent space."},
+            "regulations": {"score": 76, "rationale": "Clear UL/FCC requirements."},
+            "distribution": {"score": 70, "rationale": "Solid home-improvement channels."},
+            "summary": "North America is viable but more competitive."
+          },
+          "Western Europe": {
+            "demand": {"score": 92, "rationale": "Strong energy-efficiency demand."},
+            "competitors": {"score": 78, "rationale": "Fragmented consumer UX gap."},
+            "regulations": {"score": 84, "rationale": "Clear CE and HAN specs."},
+            "distribution": {"score": 86, "rationale": "Utility partnerships and retail."},
+            "summary": "Western Europe leads across all dimensions."
+          }
+        },
+        "report": {
+          "executive_summary": "Western Europe outscores North America by nearly 20 points and is recommended first.",
+          "recommended_region": "Western Europe",
+          "use_findings": {
+            "key_topics": ["demand"],
+            "region_topics": {
+              "North America": ["demand", "competitors"],
+              "Western Europe": ["demand", "regulations", "distribution"]
+            }
+          }
+        }
+      },
+      "expected": {
+        "final_status": "awaiting_approval",
+        "recommended_region": "Western Europe",
+        "region_order": ["Western Europe", "North America"],
+        "region_statuses": {"North America": "completed", "Western Europe": "completed"},
+        "score_ranges": {
+          "Western Europe": [84.0, 87.0],
+          "North America": [64.0, 68.0]
+        },
+        "expected_topic_leaders": {
+          "demand": "Western Europe",
+          "competitors": "Western Europe",
+          "regulations": "Western Europe",
+          "distribution": "Western Europe"
+        },
+        "required_markdown_substrings": ["## Region Comparison", "Western Europe", "North America"],
+        "assert_all_claims_grounded": true,
+        "assert_confidence_bounded": true
+      }
+    },
+    {
+      "id": "scn-03-empty-tool-retry",
+      "name": "Empty Tool Result Triggers Retry and Gap Handling",
+      "description": "Initial web_search returns empty results; agent retries with an alternative query, recovers partial evidence, and tracks remaining gap.",
+      "input": {
+        "product": "B2B cold-chain telemetry sensor",
+        "price_band": "enterprise",
+        "target_customer": "Cold-storage logistics operators",
+        "regions": ["Southeast Asia"]
+      },
+      "mock_tools": {
+        "web_search": {
+          "Southeast Asia cold-chain sensor TAM 2026": {
+            "query": "Southeast Asia cold-chain sensor TAM 2026",
+            "results": []
+          },
+          "ASEAN refrigerated logistics IoT adoption": {
+            "query": "ASEAN refrigerated logistics IoT adoption",
+            "results": [
+              {
+                "title": "ASEAN Cold-Chain Logistics Outlook",
+                "snippet": "Regional cold-storage operators are investing in real-time temperature monitoring.",
+                "url": "https://example.com/asean-cold-chain"
+              }
+            ]
+          }
+        }
+      },
+      "mock_llm": {
+        "plan": {
+          "regions": [
+            {
+              "region": "Southeast Asia",
+              "questions": [
+                {"topic": "demand", "question": "What is enterprise demand for cold-chain telemetry in Southeast Asia?"},
+                {"topic": "competitors", "question": "Who supplies cold-chain IoT sensors in Southeast Asia?"},
+                {"topic": "regulations", "question": "What telecom and food-safety rules apply?"},
+                {"topic": "distribution", "question": "What B2B system integrators cover ASEAN?"}
+              ]
+            }
+          ]
+        },
+        "research": {
+          "Southeast Asia": {
+            "demand": [
+              {
+                "tool_call": {"name": "web_search", "arguments": {"query": "Southeast Asia cold-chain sensor TAM 2026", "max_results": 1}},
+                "observation": {
+                  "claim": "Cold-storage operators may need telemetry.",
+                  "evidence": "Initial query returned no results.",
+                  "source_url": null,
+                  "confidence": "low",
+                  "open_gaps": ["Exact TAM figure unavailable"]
+                }
+              },
+              {
+                "tool_call": {"name": "web_search", "arguments": {"query": "ASEAN refrigerated logistics IoT adoption", "max_results": 1}},
+                "observation": {
+                  "claim": "ASEAN cold-storage operators are adopting real-time temperature monitoring.",
+                  "evidence": "Logistics report confirms active investment in real-time monitoring.",
+                  "source_url": "https://example.com/asean-cold-chain",
+                  "confidence": "medium",
+                  "open_gaps": ["Exact country-level enterprise TAM still unverified"]
+                }
+              }
+            ],
+            "competitors": [
+              {
+                "observation": {
+                  "claim": "Global telematics vendors compete alongside regional hardware resellers.",
+                  "evidence": "Enterprise RFPs list multi-vendor hardware options.",
+                  "source_url": "https://example.com/asean-comp",
+                  "confidence": "medium",
+                  "open_gaps": []
+                }
+              }
+            ],
+            "regulations": [
+              {
+                "observation": {
+                  "claim": "National radio-type approvals vary across ASEAN member states.",
+                  "evidence": "Each country requires local RF device type approval.",
+                  "source_url": "https://example.com/asean-rf",
+                  "confidence": "medium",
+                  "open_gaps": []
+                }
+              }
+            ],
+            "distribution": [
+              {
+                "observation": {
+                  "claim": "Partnering with cold-chain integrators is required for enterprise rollout.",
+                  "evidence": "Direct enterprise sales without local integrators face long cycles.",
+                  "source_url": "https://example.com/asean-dist",
+                  "confidence": "medium",
+                  "open_gaps": []
+                }
+              }
+            ]
+          }
+        },
+        "scores": {
+          "Southeast Asia": {
+            "demand": {"score": 74, "rationale": "Confirmed adoption despite unverified TAM."},
+            "competitors": {"score": 65, "rationale": "Mixed global and regional competition."},
+            "regulations": {"score": 55, "rationale": "Country-by-country RF approvals add friction."},
+            "distribution": {"score": 62, "rationale": "Integrator partnerships required."},
+            "summary": "Promising enterprise demand with country-level TAM and RF approval gaps."
+          }
+        },
+        "report": {
+          "executive_summary": "Southeast Asia shows credible cold-chain demand after fallback research, though country TAM remains an open gap.",
+          "recommended_region": "Southeast Asia",
+          "use_findings": {
+            "key_topics": ["demand"],
+            "region_topics": {
+              "Southeast Asia": ["demand", "competitors", "regulations", "distribution"]
+            }
+          }
+        }
+      },
+      "expected": {
+        "final_status": "awaiting_approval",
+        "recommended_region": "Southeast Asia",
+        "region_order": ["Southeast Asia"],
+        "region_statuses": {"Southeast Asia": "completed"},
+        "score_ranges": {"Southeast Asia": [63.0, 68.0]},
+        "min_findings": {"Southeast Asia": 4},
+        "expected_open_gaps_substrings": ["Exact country-level enterprise TAM still unverified"],
+        "required_trace_stages": ["tool_call", "tool_result", "retry_requested", "finding_recorded"],
+        "expect_empty_tool_trace": true,
+        "assert_all_claims_grounded": true,
+        "assert_confidence_bounded": true
+      }
+    },
+    {
+      "id": "scn-04-partial-tool-failure",
+      "name": "Partial Failure Across Regions",
+      "description": "South Asia hits repeated HTTP 403 tool failures and fails cleanly while North America completes and is recommended.",
+      "input": {
+        "product": "Portable solar charger",
+        "price_band": "budget",
+        "target_customer": "Outdoor travelers and commuters",
+        "regions": ["North America", "South Asia"]
+      },
+      "mock_tools": {
+        "fetch_page": {
+          "https://blocked.example.com/1": {"http_error": 403},
+          "https://blocked.example.com/2": {"http_error": 403}
+        }
+      },
+      "mock_llm": {
+        "plan": {
+          "regions": [
+            {
+              "region": "North America",
+              "questions": [
+                {"topic": "demand", "question": "What is budget solar charger demand in North America?"},
+                {"topic": "competitors", "question": "Who sells budget solar chargers in North America?"},
+                {"topic": "regulations", "question": "What battery transport and safety rules apply?"},
+                {"topic": "distribution", "question": "Which e-commerce channels fit budget chargers?"}
+              ]
+            },
+            {
+              "region": "South Asia",
+              "questions": [
+                {"topic": "demand", "question": "What is solar charger demand in South Asia?"},
+                {"topic": "competitors", "question": "Who competes in South Asia solar chargers?"},
+                {"topic": "regulations", "question": "What BIS battery rules apply?"},
+                {"topic": "distribution", "question": "Which local distribution channels exist?"}
+              ]
+            }
+          ]
+        },
+        "research": {
+          "North America": {
+            "demand": [{"observation": {"claim": "Steady outdoor and emergency preparedness demand.", "evidence": "Retail category trackers show stable seasonal demand.", "source_url": "https://example.com/na-solar-demand", "confidence": "high", "open_gaps": []}}],
+            "competitors": [{"observation": {"claim": "Competitive marketplace pricing under $40.", "evidence": "Multiple online sellers compete on wattage.", "source_url": "https://example.com/na-solar-comp", "confidence": "medium", "open_gaps": []}}],
+            "regulations": [{"observation": {"claim": "UN 38.3 lithium battery transport rules apply.", "evidence": "Standard carrier documentation required.", "source_url": "https://example.com/na-solar-reg", "confidence": "high", "open_gaps": []}}],
+            "distribution": [{"observation": {"claim": "Online marketplaces and outdoor retailers are primary channels.", "evidence": "High conversion on outdoor gear marketplaces.", "source_url": "https://example.com/na-solar-dist", "confidence": "high", "open_gaps": []}}]
+          },
+          "South Asia": {
+            "demand": [
+              {
+                "tool_calls": [
+                  {"name": "fetch_page", "arguments": {"url": "https://blocked.example.com/1"}},
+                  {"name": "fetch_page", "arguments": {"url": "https://blocked.example.com/2"}}
+                ]
+              }
+            ]
+          }
+        },
+        "scores": {
+          "North America": {
+            "demand": {"score": 78, "rationale": "Steady outdoor and backup demand."},
+            "competitors": {"score": 58, "rationale": "Price-competitive online listings."},
+            "regulations": {"score": 75, "rationale": "Standard UN 38.3 compliance."},
+            "distribution": {"score": 82, "rationale": "Strong online outdoor channels."},
+            "summary": "North America is ready for entry."
+          }
+        },
+        "report": {
+          "executive_summary": "North America completed research and is recommended; South Asia stopped due to repeated tool failures.",
+          "recommended_region": "North America",
+          "use_findings": {
+            "key_topics": ["demand", "distribution"],
+            "region_topics": {
+              "North America": ["demand", "competitors", "regulations", "distribution"],
+              "South Asia": []
+            }
+          }
+        }
+      },
+      "expected": {
+        "final_status": "awaiting_approval",
+        "recommended_region": "North America",
+        "region_order": ["North America", "South Asia"],
+        "region_statuses": {"North America": "completed", "South Asia": "failed"},
+        "score_ranges": {
+          "North America": [72.0, 75.0],
+          "South Asia": [0.0, 0.0]
+        },
+        "min_findings": {"North America": 4, "South Asia": 0},
+        "expected_open_gaps_substrings": ["Stopped after repeated tool failures"],
+        "required_trace_stages": ["tool_error", "stop_rule"],
+        "assert_all_claims_grounded": true,
+        "assert_confidence_bounded": true
+      }
+    },
+    {
+      "id": "scn-05-low-confidence-caution",
+      "name": "High Regulatory Friction and Low-Confidence Bounding",
+      "description": "Western Europe has strict medical device regulation with low-confidence evidence; report must not inflate claim confidence.",
+      "input": {
+        "product": "Connected pediatric health wearable",
+        "price_band": "premium",
+        "target_customer": "Pediatric clinics",
+        "regions": ["Western Europe", "Southeast Asia"]
+      },
+      "mock_tools": {},
+      "mock_llm": {
+        "plan": {
+          "regions": [
+            {
+              "region": "Western Europe",
+              "questions": [
+                {"topic": "demand", "question": "What is clinic demand in Western Europe?"},
+                {"topic": "competitors", "question": "Who sells pediatric wearables in Western Europe?"},
+                {"topic": "regulations", "question": "What EU MDR class rules apply?"},
+                {"topic": "distribution", "question": "How do clinics procure medical devices?"}
+              ]
+            },
+            {
+              "region": "Southeast Asia",
+              "questions": [
+                {"topic": "demand", "question": "What is private clinic demand in Southeast Asia?"},
+                {"topic": "competitors", "question": "Who competes in Southeast Asia clinic wearables?"},
+                {"topic": "regulations", "question": "What sandbox or registration pathways exist?"},
+                {"topic": "distribution", "question": "What distributor networks serve private hospitals?"}
+              ]
+            }
+          ]
+        },
+        "research": {
+          "Western Europe": {
+            "demand": [{"observation": {"claim": "Pediatric clinics value remote vitals monitoring.", "evidence": "Clinical pilot survey indicates interest.", "source_url": "https://example.com/eu-peds-demand", "confidence": "medium", "open_gaps": []}}],
+            "competitors": [{"observation": {"claim": "Several certified medical device incumbents operate.", "evidence": "Hospital procurement catalogs list CE-certified devices.", "source_url": "https://example.com/eu-peds-comp", "confidence": "high", "open_gaps": []}}],
+            "regulations": [{"observation": {"claim": "EU MDR Class IIa timelines remain uncertain for pediatric software.", "evidence": "Preliminary guidance only; legal counsel needed.", "source_url": null, "confidence": "low", "open_gaps": ["Notified body review timeline unverified"]}}],
+            "distribution": [{"observation": {"claim": "Hospital procurement tenders involve long validation cycles.", "evidence": "Public hospital tenders take 9-18 months.", "source_url": "https://example.com/eu-peds-dist", "confidence": "medium", "open_gaps": []}}]
+          },
+          "Southeast Asia": {
+            "demand": [{"observation": {"claim": "Private pediatric clinics seek premium remote monitoring tools.", "evidence": "Private hospital group expansion reports strong tech spend.", "source_url": "https://example.com/sea-peds-demand", "confidence": "high", "open_gaps": []}}],
+            "competitors": [{"observation": {"claim": "Limited specialized pediatric wearable competitors.", "evidence": "Most offerings target adult fitness.", "source_url": "https://example.com/sea-peds-comp", "confidence": "medium", "open_gaps": []}}],
+            "regulations": [{"observation": {"claim": "Singapore HSA regulatory sandbox supports phased clinical pilots.", "evidence": "Official regulatory sandbox documentation available.", "source_url": "https://example.com/sea-peds-reg", "confidence": "high", "open_gaps": []}}],
+            "distribution": [{"observation": {"claim": "Regional medtech distributors cover private clinic networks.", "evidence": "Established medtech distributors serve Tier-1 cities.", "source_url": "https://example.com/sea-peds-dist", "confidence": "high", "open_gaps": []}}]
+          }
+        },
+        "scores": {
+          "Western Europe": {
+            "demand": {"score": 76, "rationale": "Clinical interest exists."},
+            "competitors": {"score": 54, "rationale": "Certified incumbents present."},
+            "regulations": {"score": 32, "rationale": "Heavy MDR uncertainty and low-confidence evidence."},
+            "distribution": {"score": 48, "rationale": "Slow hospital procurement cycles."},
+            "summary": "Constrained by EU MDR regulatory barrier."
+          },
+          "Southeast Asia": {
+            "demand": {"score": 84, "rationale": "Strong private clinic demand."},
+            "competitors": {"score": 76, "rationale": "Low specialized competition."},
+            "regulations": {"score": 74, "rationale": "Clear regulatory sandbox option."},
+            "distribution": {"score": 78, "rationale": "Accessible medtech distributors."},
+            "summary": "Better near-term pilot environment."
+          }
+        },
+        "report": {
+          "executive_summary": "Southeast Asia offers a clearer near-term entry path while Western Europe faces EU MDR uncertainty.",
+          "recommended_region": "Southeast Asia",
+          "use_findings": {
+            "key_topics": ["demand"],
+            "region_topics": {
+              "Western Europe": ["regulations", "demand"],
+              "Southeast Asia": ["demand", "regulations"]
+            }
+          }
+        }
+      },
+      "expected": {
+        "final_status": "awaiting_approval",
+        "recommended_region": "Southeast Asia",
+        "region_order": ["Southeast Asia", "Western Europe"],
+        "region_statuses": {"Western Europe": "completed", "Southeast Asia": "completed"},
+        "score_ranges": {
+          "Southeast Asia": [77.0, 81.0],
+          "Western Europe": [54.0, 58.0]
+        },
+        "expected_topic_leaders": {
+          "regulations": "Southeast Asia",
+          "demand": "Southeast Asia"
+        },
+        "expected_open_gaps_substrings": ["Notified body review timeline unverified"],
+        "assert_all_claims_grounded": true,
+        "assert_confidence_bounded": true
+      }
+    },
+    {
+      "id": "scn-06-grounding-removes-unlinked-claim",
+      "name": "Source Rule Strips Ungrounded Claims",
+      "description": "Report writer mixes grounded claims with fabricated finding IDs; grounding check removes ungrounded claims and notes the removal.",
+      "input": {
+        "product": "Ergonomic standing desk converter",
+        "price_band": "mid-range",
+        "target_customer": "Remote knowledge workers",
+        "regions": ["North America"]
+      },
+      "mock_tools": {},
+      "mock_llm": {
+        "plan": {
+          "regions": [
+            {
+              "region": "North America",
+              "questions": [
+                {"topic": "demand", "question": "What is remote-worker demand for desk converters?"},
+                {"topic": "competitors", "question": "Who are key mid-range desk converter brands?"},
+                {"topic": "regulations", "question": "What ergonomic/workplace safety rules apply?"},
+                {"topic": "distribution", "question": "Which B2C and corporate stipend channels work?"}
+              ]
+            }
+          ]
+        },
+        "research": {
+          "North America": {
+            "demand": [{"observation": {"claim": "Hybrid work sustains home-office ergonomic upgrades.", "evidence": "Survey shows 41% of remote workers use employer stipends.", "source_url": "https://example.com/na-desk-demand", "confidence": "high", "open_gaps": []}}],
+            "competitors": [{"observation": {"claim": "Mid-range segment focuses on compact foldability.", "evidence": "Top sellers weigh over 30 lbs.", "source_url": "https://example.com/na-desk-comp", "confidence": "medium", "open_gaps": []}}],
+            "regulations": [{"observation": {"claim": "BIFMA stability standards guide commercial sales.", "evidence": "Voluntary BIFMA testing aids corporate buyers.", "source_url": "https://example.com/na-desk-reg", "confidence": "medium", "open_gaps": []}}],
+            "distribution": [{"observation": {"claim": "Direct online marketplaces and corporate wellness portals work.", "evidence": "Stipend platforms feature ergonomic accessories.", "source_url": "https://example.com/na-desk-dist", "confidence": "high", "open_gaps": []}}]
+          }
+        },
+        "scores": {
+          "North America": {
+            "demand": {"score": 82, "rationale": "Strong remote-work stipend demand."},
+            "competitors": {"score": 68, "rationale": "Weight/portability differentiator exists."},
+            "regulations": {"score": 78, "rationale": "Clear BIFMA standards."},
+            "distribution": {"score": 80, "rationale": "Strong DTC and stipend portals."},
+            "summary": "Attractive mid-range opportunity."
+          }
+        },
+        "report": {
+          "executive_summary": "North America shows verified hybrid-work demand.",
+          "recommended_region": "North America",
+          "use_findings": {
+            "key_topics": ["demand"],
+            "region_topics": {
+              "North America": ["demand", "competitors"]
+            }
+          },
+          "inject_ungrounded_key_claim": {
+            "statement": "Fabricated 99% CAGR forecast with no source.",
+            "finding_id": "invented-finding-999",
+            "confidence": "high"
+          },
+          "inject_ungrounded_region_claim": {
+            "region": "North America",
+            "statement": "Unsupported patent monopoly claim.",
+            "finding_id": "invented-region-888",
+            "confidence": "high"
+          }
+        }
+      },
+      "expected": {
+        "final_status": "awaiting_approval",
+        "recommended_region": "North America",
+        "region_order": ["North America"],
+        "region_statuses": {"North America": "completed"},
+        "score_ranges": {"North America": [75.0, 79.0]},
+        "forbidden_markdown_substrings": [
+          "Fabricated 99% CAGR forecast with no source.",
+          "Unsupported patent monopoly claim."
+        ],
+        "expected_open_gaps_substrings": ["Removed 1 ungrounded"],
+        "assert_all_claims_grounded": true,
+        "assert_confidence_bounded": true
+      }
+    },
+    {
+      "id": "scn-07-three-region-tradeoffs",
+      "name": "Three-Region Matrix with Split Topic Leaders",
+      "description": "Evaluates North America, Western Europe, and Southeast Asia where different regions lead different topics.",
+      "input": {
+        "product": "AI-assisted language learning tablet",
+        "price_band": "mid-range",
+        "target_customer": "Adult learners",
+        "regions": ["North America", "Western Europe", "Southeast Asia"]
+      },
+      "mock_tools": {},
+      "mock_llm": {
+        "plan": {
+          "regions": [
+            {
+              "region": "North America",
+              "questions": [
+                {"topic": "demand", "question": "What is adult learner demand in North America?"},
+                {"topic": "competitors", "question": "Who are the main competitors in North America?"},
+                {"topic": "regulations", "question": "What data privacy rules apply in North America?"},
+                {"topic": "distribution", "question": "What channels reach adult learners in North America?"}
+              ]
+            },
+            {
+              "region": "Western Europe",
+              "questions": [
+                {"topic": "demand", "question": "What is adult learner demand in Western Europe?"},
+                {"topic": "competitors", "question": "Who are the main competitors in Western Europe?"},
+                {"topic": "regulations", "question": "What data privacy rules apply in Western Europe?"},
+                {"topic": "distribution", "question": "What channels reach adult learners in Western Europe?"}
+              ]
+            },
+            {
+              "region": "Southeast Asia",
+              "questions": [
+                {"topic": "demand", "question": "What is adult learner demand in Southeast Asia?"},
+                {"topic": "competitors", "question": "Who are the main competitors in Southeast Asia?"},
+                {"topic": "regulations", "question": "What data privacy rules apply in Southeast Asia?"},
+                {"topic": "distribution", "question": "What channels reach adult learners in Southeast Asia?"}
+              ]
+            }
+          ]
+        },
+        "research": {
+          "North America": {
+            "demand": [{"observation": {"claim": "Moderate adult language app demand.", "evidence": "Steady subscription spend.", "source_url": "https://example.com/na-lang-d", "confidence": "medium", "open_gaps": []}}],
+            "competitors": [{"observation": {"claim": "Lower hardware competition in dedicated learning tablets.", "evidence": "Few dedicated tablet competitors.", "source_url": "https://example.com/na-lang-c", "confidence": "high", "open_gaps": []}}],
+            "regulations": [{"observation": {"claim": "State-level privacy checks apply.", "evidence": "Standard CCPA/state compliance.", "source_url": "https://example.com/na-lang-r", "confidence": "medium", "open_gaps": []}}],
+            "distribution": [{"observation": {"claim": "Nationwide e-commerce and electronics retail.", "evidence": "Fast fulfillment infrastructure.", "source_url": "https://example.com/na-lang-dist", "confidence": "high", "open_gaps": []}}]
+          },
+          "Western Europe": {
+            "demand": [{"observation": {"claim": "Highest willingness to pay for multilingual upskilling.", "evidence": "Eurostat adult learning spend leads.", "source_url": "https://example.com/eu-lang-d", "confidence": "high", "open_gaps": []}}],
+            "competitors": [{"observation": {"claim": "Strong software-only competitors.", "evidence": "Major European language apps dominate.", "source_url": "https://example.com/eu-lang-c", "confidence": "medium", "open_gaps": []}}],
+            "regulations": [{"observation": {"claim": "Strict GDPR consent and voice-data rules.", "evidence": "Explicit audio consent required.", "source_url": "https://example.com/eu-lang-r", "confidence": "high", "open_gaps": []}}],
+            "distribution": [{"observation": {"claim": "Localized retail requires multilingual packaging.", "evidence": "Country-specific SKUs add cost.", "source_url": "https://example.com/eu-lang-dist", "confidence": "medium", "open_gaps": []}}]
+          },
+          "Southeast Asia": {
+            "demand": [{"observation": {"claim": "High English upskilling interest but price-sensitive at mid-range.", "evidence": "Mobile-first learners prefer lower price tiers.", "source_url": "https://example.com/sea-lang-d", "confidence": "medium", "open_gaps": []}}],
+            "competitors": [{"observation": {"claim": "Mobile learning apps dominate.", "evidence": "Low hardware tablet share.", "source_url": "https://example.com/sea-lang-c", "confidence": "medium", "open_gaps": []}}],
+            "regulations": [{"observation": {"claim": "Manageable electronics import rules.", "evidence": "Standard regional approvals.", "source_url": "https://example.com/sea-lang-r", "confidence": "medium", "open_gaps": []}}],
+            "distribution": [{"observation": {"claim": "Social commerce and marketplace channels.", "evidence": "Regional marketplace penetration is strong.", "source_url": "https://example.com/sea-lang-dist", "confidence": "medium", "open_gaps": []}}]
+          }
+        },
+        "scores": {
+          "North America": {
+            "demand": {"score": 72, "rationale": "Steady demand."},
+            "competitors": {"score": 88, "rationale": "Low hardware tablet saturation."},
+            "regulations": {"score": 78, "rationale": "Manageable privacy compliance."},
+            "distribution": {"score": 90, "rationale": "Fastest nationwide logistics."},
+            "summary": "Leads overall on distribution and competition."
+          },
+          "Western Europe": {
+            "demand": {"score": 90, "rationale": "Highest multilingual upskilling demand."},
+            "competitors": {"score": 66, "rationale": "Strong app competition."},
+            "regulations": {"score": 60, "rationale": "Strict GDPR voice rules."},
+            "distribution": {"score": 68, "rationale": "Localization adds SKU overhead."},
+            "summary": "Leads in demand but has higher localization and GDPR friction."
+          },
+          "Southeast Asia": {
+            "demand": {"score": 64, "rationale": "Price sensitivity at mid-range."},
+            "competitors": {"score": 60, "rationale": "Mobile apps dominate."},
+            "regulations": {"score": 72, "rationale": "Standard import compliance."},
+            "distribution": {"score": 70, "rationale": "Strong social commerce."},
+            "summary": "Solid third option; price-band adjustment may help."
+          }
+        },
+        "report": {
+          "executive_summary": "North America ranks first overall due to distribution and competitive whitespace, while Western Europe leads demand.",
+          "recommended_region": "North America",
+          "use_findings": {
+            "key_topics": ["demand", "distribution"],
+            "region_topics": {
+              "North America": ["demand", "competitors", "distribution"],
+              "Western Europe": ["demand", "regulations"],
+              "Southeast Asia": ["demand"]
+            }
+          }
+        }
+      },
+      "expected": {
+        "final_status": "awaiting_approval",
+        "recommended_region": "North America",
+        "region_order": ["North America", "Western Europe", "Southeast Asia"],
+        "region_statuses": {
+          "North America": "completed",
+          "Western Europe": "completed",
+          "Southeast Asia": "completed"
+        },
+        "score_ranges": {
+          "North America": [79.0, 82.0],
+          "Western Europe": [72.0, 75.0],
+          "Southeast Asia": [64.0, 67.0]
+        },
+        "expected_topic_leaders": {
+          "demand": "Western Europe",
+          "competitors": "North America",
+          "regulations": "North America",
+          "distribution": "North America"
+        },
+        "assert_all_claims_grounded": true,
+        "assert_confidence_bounded": true
+      }
+    }
+  ]
+}
