@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { checkHealth, listAnalyses } from "./api/client";
 import { AnalysisForm } from "./components/AnalysisForm";
 import { LiveTraceView } from "./components/LiveTraceView";
+import { ReportView } from "./components/ReportView";
 import { ScoreTable } from "./components/ScoreTable";
 
 export function App() {
@@ -88,6 +89,7 @@ export function App() {
       {selectedAnalysis && (
         <>
           <ScoreTable analysis={selectedAnalysis} />
+          <ReportView analysis={selectedAnalysis} />
           <LiveTraceView
             analysis={selectedAnalysis}
             onAnalysisUpdate={handleAnalysisUpdate}

@@ -1,0 +1,295 @@
+import { useMemo, useState } from "react";
+
+function buildFindingsMap(analysis) {
+  const map = new Map();
+  const states = analysis.agent_states ?? {};
+  for (const state of Object.values(states)) {
+    for (const finding of state.findings ?? []) {
+      map.set(finding.id, finding);
+    }
+  }
+  return map;
+}
+
+function formatSourceLabel(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+function formatTimestamp(iso) {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return parsed.toLocaleString();
+}
+
+function ClaimItem({ claim, finding }) {
+  return (
+    <li className="report-claim-item">
+      <div className="report-claim-main">
+        <p className="report-claim-statement">{claim.statement}</p>
+        <span className={`confidence-pill confidence-pill--${claim.confidence}`}>
+          {claim.confidence} confidence
+        </span>
+      </div>
+      <div className="report-claim-source">
+        {finding ? (
+          <>
+            <span className="trace-meta-tag">{finding.topic}</span>
+            {finding.source_url ? (
+              <a
+                href={finding.source_url}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="source-link"
+                title={finding.source_url}
+              >
+                Source: {formatSourceLabel(finding.source_url)} ↗
+              </a>
+            ) : (
+              <span className="source-text">
+                Source: Tool evidence (no URL)
+              </span>
+            )}
+            <span className="source-evidence" title={finding.evidence}>
+              — {finding.evidence}
+            </span>
+          </>
+        ) : (
+          <span className="source-text">Finding ID: {claim.finding_id}</span>
+        )}
+      </div>
+    </li>
+  );
+}
+
+export function ReportView({ analysis }) {
+  const [viewMode, setViewMode] = useState("structured");
+  const [copied, setCopied] = useState(false);
+
+  const findingsById = useMemo(() => buildFindingsMap(analysis), [analysis]);
+  const report = analysis.report;
+
+  const citedFindings = useMemo(() => {
+    if (!report) return [];
+    const seen = new Set();
+    const list = [];
+    const allClaims = [
+      ...(report.key_claims ?? []),
+      ...(report.region_plans ?? []).flatMap((plan) => plan.claims ?? []),
+    ];
+    for (const claim of allClaims) {
+      if (seen.has(claim.finding_id)) continue;
+      seen.add(claim.finding_id);
+      const finding = findingsById.get(claim.finding_id);
+      if (finding) {
+        list.push(finding);
+      }
+    }
+    return list;
+  }, [report, findingsById]);
+
+  if (!report) {
+    return (
+      <section className="card" aria-label="Market-entry report">
+        <div className="section-header">
+          <h2>Market-Entry Report</h2>
+          <p className="muted-text">
+            {analysis.status === "failed"
+              ? analysis.error || "Analysis failed before generating a report."
+              : "The evidence-backed report with source links and confidence labels will appear here once research and scoring complete."}
+          </p>
+        </div>
+      </section>
+    );
+  }
+
+  async function handleCopyMarkdown() {
+    try {
+      await navigator.clipboard.writeText(report.markdown);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <section className="card" aria-label="Market-entry report">
+      <div className="report-header">
+        <div>
+          <h2>Market-Entry Report</h2>
+          <p className="muted-text">
+            Generated {formatTimestamp(report.generated_at)}
+            {report.recommended_region
+              ? ` · Recommended: ${report.recommended_region}`
+              : ""}
+          </p>
+        </div>
+
+        <div className="report-actions">
+          <div className="chip-row" role="group" aria-label="Report view mode">
+            <button
+              type="button"
+              className={`chip ${viewMode === "structured" ? "chip--selected" : ""}`}
+              onClick={() => setViewMode("structured")}
+            >
+              Structured View
+            </button>
+            <button
+              type="button"
+              className={`chip ${viewMode === "markdown" ? "chip--selected" : ""}`}
+              onClick={() => setViewMode("markdown")}
+            >
+              Markdown
+            </button>
+          </div>
+          {viewMode === "markdown" && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={handleCopyMarkdown}
+            >
+              {copied ? "Copied!" : "Copy Markdown"}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {viewMode === "markdown" ? (
+        <pre className="report-markdown-pre">{report.markdown}</pre>
+      ) : (
+        <div className="report-body">
+          <div className="report-summary-box">
+            <h3>Executive Summary</h3>
+            <p>{report.executive_summary}</p>
+          </div>
+
+          {report.key_claims?.length > 0 && (
+            <div className="report-section">
+              <h3>Key Evidence-Backed Claims</h3>
+              <ul className="report-claim-list">
+                {report.key_claims.map((claim, index) => (
+                  <ClaimItem
+                    key={`${claim.finding_id}-${index}`}
+                    claim={claim}
+                    finding={findingsById.get(claim.finding_id)}
+                  />
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="report-section">
+            <h3>Regional Entry Plans</h3>
+            <div className="region-plan-list">
+              {report.region_plans.map((plan) => (
+                <article key={plan.region} className="region-plan-card">
+                  <div className="region-plan-head">
+                    <div>
+                      <h4>
+                        #{plan.rank} {plan.region}
+                      </h4>
+                      <span className="muted-text">
+                        Score: {plan.overall_score.toFixed(2)} / 100
+                      </span>
+                    </div>
+                    {report.recommended_region === plan.region && (
+                      <span className="leader-badge">Recommended</span>
+                    )}
+                  </div>
+
+                  <p className="region-plan-rec">{plan.recommendation}</p>
+
+                  <div className="region-plan-sub">
+                    <h5>Supporting Claims</h5>
+                    {plan.claims?.length > 0 ? (
+                      <ul className="report-claim-list">
+                        {plan.claims.map((claim, index) => (
+                          <ClaimItem
+                            key={`${plan.region}-${claim.finding_id}-${index}`}
+                            claim={claim}
+                            finding={findingsById.get(claim.finding_id)}
+                          />
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="muted-text">
+                        No verified findings recorded for this region.
+                      </p>
+                    )}
+                  </div>
+
+                  {plan.open_gaps?.length > 0 && (
+                    <div className="region-plan-sub">
+                      <h5>Open Gaps</h5>
+                      <ul className="gap-list">
+                        {plan.open_gaps.map((gap, index) => (
+                          <li key={index}>{gap}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {plan.next_steps?.length > 0 && (
+                    <div className="region-plan-sub">
+                      <h5>Next Steps</h5>
+                      <ul className="next-steps-list">
+                        {plan.next_steps.map((step, index) => (
+                          <li key={index}>{step}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          </div>
+
+          {citedFindings.length > 0 && (
+            <div className="report-section">
+              <h3>Cited Sources ({citedFindings.length})</h3>
+              <ol className="sources-list">
+                {citedFindings.map((finding) => (
+                  <li key={finding.id} className="source-item">
+                    <div className="source-item-top">
+                      <div className="trace-item-badges">
+                        <span className="trace-meta-tag">{finding.region}</span>
+                        <span className="trace-meta-tag">{finding.topic}</span>
+                        <span
+                          className={`confidence-pill confidence-pill--${finding.confidence}`}
+                        >
+                          {finding.confidence} confidence
+                        </span>
+                      </div>
+                      {finding.source_url ? (
+                        <a
+                          href={finding.source_url}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="source-link"
+                        >
+                          {finding.source_url} ↗
+                        </a>
+                      ) : (
+                        <span className="source-text">
+                          No external URL (tool observation)
+                        </span>
+                      )}
+                    </div>
+                    <p className="source-item-claim">{finding.claim}</p>
+                    <p className="muted-text">{finding.evidence}</p>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
