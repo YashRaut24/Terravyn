@@ -70,6 +70,7 @@ function ClaimItem({ claim, finding }) {
 export function ReportView({ analysis }) {
   const [viewMode, setViewMode] = useState("structured");
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState(null);
 
   const findingsById = useMemo(() => buildFindingsMap(analysis), [analysis]);
   const report = analysis.report;
@@ -94,27 +95,44 @@ export function ReportView({ analysis }) {
   }, [report, findingsById]);
 
   if (!report) {
+    const isRunning =
+      analysis.status === "pending" || analysis.status === "running";
+    const isFailed = analysis.status === "failed";
     return (
       <section className="card" aria-label="Market-entry report">
         <div className="section-header">
           <h2>Market-Entry Report</h2>
-          <p className="muted-text">
-            {analysis.status === "failed"
-              ? analysis.error || "Analysis failed before generating a report."
-              : "The evidence-backed report with source links and confidence labels will appear here once research and scoring complete."}
-          </p>
         </div>
+        {isRunning ? (
+          <div className="state-banner state-banner--loading" role="status">
+            <span className="spinner" aria-hidden="true" />
+            <span>
+              Waiting for region scoring and grounding checks to generate the
+              market-entry report...
+            </span>
+          </div>
+        ) : isFailed ? (
+          <div className="form-error" role="alert">
+            {analysis.error || "Analysis failed before generating a report."}
+          </div>
+        ) : (
+          <p className="empty-state">
+            No report has been generated for this analysis yet.
+          </p>
+        )}
       </section>
     );
   }
 
   async function handleCopyMarkdown() {
+    setCopyError(null);
     try {
       await navigator.clipboard.writeText(report.markdown);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
       setCopied(false);
+      setCopyError("Clipboard access was blocked by the browser.");
     }
   }
 
@@ -159,6 +177,12 @@ export function ReportView({ analysis }) {
           )}
         </div>
       </div>
+
+      {copyError && (
+        <p className="form-error" role="alert">
+          {copyError}
+        </p>
+      )}
 
       {viewMode === "markdown" ? (
         <pre className="report-markdown-pre">{report.markdown}</pre>

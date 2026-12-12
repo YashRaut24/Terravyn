@@ -1,7 +1,7 @@
 import { useState } from "react";
-import axios from "axios";
 
 import { createAnalysis } from "../api/client";
+import { getErrorMessage } from "../utils/errors";
 
 const SUGGESTED_REGIONS = [
   "North America",
@@ -11,26 +11,6 @@ const SUGGESTED_REGIONS = [
 ];
 
 const SUGGESTED_PRICE_BANDS = ["budget", "mid-range", "premium", "enterprise"];
-
-function extractApiError(error) {
-  if (axios.isAxiosError(error)) {
-    const detail = error.response?.data?.detail;
-    if (typeof detail === "string" && detail.trim()) {
-      return detail;
-    }
-    if (Array.isArray(detail) && detail.length > 0) {
-      const first = detail[0];
-      if (first && typeof first.msg === "string") {
-        return first.msg;
-      }
-    }
-    return error.message || "Failed to create analysis.";
-  }
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return "Failed to create analysis.";
-}
 
 export function AnalysisForm({ onCreated }) {
   const [product, setProduct] = useState("");
@@ -108,7 +88,7 @@ export function AnalysisForm({ onCreated }) {
       setTargetCustomer("");
       setCustomRegion("");
     } catch (err) {
-      setError(extractApiError(err));
+      setError(getErrorMessage(err, "Failed to create analysis."));
     } finally {
       setSubmitting(false);
     }

@@ -115,14 +115,32 @@ export function ScoreTable({ analysis }) {
   const model = useMemo(() => buildComparisonModel(analysis), [analysis]);
 
   if (!model) {
+    const isRunning =
+      analysis.status === "pending" || analysis.status === "running";
+    const isFailed = analysis.status === "failed";
     return (
       <section className="card" aria-label="Region score comparison">
         <div className="section-header">
           <h2>Side-by-Side Region Score Comparison</h2>
-          <p className="muted-text">
-            Weighted scores across demand, competitors, regulations, and distribution will appear here once regions are scored.
-          </p>
         </div>
+        {isRunning ? (
+          <div className="state-banner state-banner--loading" role="status">
+            <span className="spinner" aria-hidden="true" />
+            <span>
+              Researching regions and calculating weighted scores (35% Demand,
+              25% Competitors, 20% Regulations, 20% Distribution)...
+            </span>
+          </div>
+        ) : isFailed ? (
+          <div className="form-error" role="alert">
+            Scoring was not completed because the analysis failed.
+            {analysis.error ? ` (${analysis.error})` : ""}
+          </div>
+        ) : (
+          <p className="empty-state">
+            No region scores are available for this analysis yet.
+          </p>
+        )}
       </section>
     );
   }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { getAnalysis, getAnalysisStreamUrl } from "../api/client";
+import { getErrorMessage } from "../utils/errors";
 
 const TRACE_KINDS = ["plan", "action", "observation", "decision"];
 
@@ -57,6 +58,21 @@ export function LiveTraceView({ analysis, onAnalysisUpdate }) {
   const [kindFilter, setKindFilter] = useState("all");
   const [regionFilter, setRegionFilter] = useState("all");
   const [streamError, setStreamError] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  async function handleManualRefresh() {
+    setRefreshing(true);
+    setStreamError(null);
+    try {
+      const latest = await getAnalysis(analysis.id);
+      setEvents((prev) => mergeTraceEvents(prev, latest.trace ?? []));
+      onAnalysisUpdate(latest);
+    } catch (err) {
+      setStreamError(getErrorMessage(err, "Failed to refresh trace."));
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   useEffect(() => {
     setEvents(analysis.trace ?? []);
@@ -231,9 +247,21 @@ export function LiveTraceView({ analysis, onAnalysisUpdate }) {
             {events.length === 1 ? "event" : "events"}
           </p>
         </div>
-        <span className={`stream-pill stream-pill--${streamState}`}>
-          {streamBadgeLabel}
-        </span>
+        <div className="trace-header-actions">
+          <span className={`stream-pill stream-pill--${streamState}`}>
+            {streamBadgeLabel}
+          </span>
+          {(streamState === "reconnecting" || streamState === "error") && (
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => void handleManualRefresh()}
+              disabled={refreshing}
+            >
+              {refreshing ? "Syncing..." : "Sync Trace"}
+            </button>
+          )}
+        </div>
       </div>
 
       {streamError && (
@@ -282,11 +310,34 @@ export function LiveTraceView({ analysis, onAnalysisUpdate }) {
       </div>
 
       {filteredEvents.length === 0 ? (
-        <p className="muted-text trace-empty">
-          {isActiveRun
-            ? "Waiting for live plan, action, observation, and decision events..."
-            : "No trace events match the current filter."}
-        </p>
+        isActiveRun && events.length === 0 ? (
+          <div className="state-banner state-banner--loading" role="status">
+            <span className="spinner" aria-hidden="true" />
+            <span>
+              Waiting for live plan, action, observation, and decision events...
+            </span>
+          </div>
+        ) : events.length === 0 ? (
+          <p className="empty-state">
+            No trace events were recorded for this analysis.
+          </p>
+        ) : (
+          <div className="empty-state-row">
+            <p className="empty-state">
+              No trace events match the current filter.
+            </p>
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => {
+                setKindFilter("all");
+                setRegionFilter("all");
+              }}
+            >
+              Clear Filters
+            </button>
+          </div>
+        )
       ) : (
         <ol className="trace-timeline">
           {filteredEvents.map((item) => (

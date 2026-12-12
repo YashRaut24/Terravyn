@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { getAnalysis, listAnalyses } from "../api/client";
+import { getErrorMessage } from "../utils/errors";
 
 const STATUS_OPTIONS = [
   "all",
@@ -52,9 +53,7 @@ export function HistoryPage({
       const items = await listAnalyses(params);
       onAnalysesLoaded(items, nextStatus === "all");
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load analysis history."
-      );
+      setError(getErrorMessage(err, "Failed to load analysis history."));
     } finally {
       setLoading(false);
     }
@@ -86,12 +85,12 @@ export function HistoryPage({
     try {
       const full = await getAnalysis(analysisId);
       onSelectAnalysis(full);
-    } catch {
+    } catch (err) {
       const fallback = analyses.find((item) => item.id === analysisId);
       if (fallback) {
         onSelectAnalysis(fallback);
       } else {
-        setError("Failed to open analysis details.");
+        setError(getErrorMessage(err, "Failed to open analysis details."));
       }
     } finally {
       setOpeningId(null);
@@ -142,17 +141,47 @@ export function HistoryPage({
       </div>
 
       {error && (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
+        <div className="form-error error-banner" role="alert">
+          <span>{error}</span>
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => void refreshHistory(statusFilter)}
+            disabled={loading}
+          >
+            Retry
+          </button>
+        </div>
       )}
 
-      {visibleAnalyses.length === 0 ? (
-        <p className="muted-text history-empty">
-          {loading
-            ? "Loading saved analyses..."
-            : "No analyses match the selected filters."}
-        </p>
+      {loading && visibleAnalyses.length === 0 ? (
+        <div className="state-banner state-banner--loading" role="status">
+          <span className="spinner" aria-hidden="true" />
+          <span>Loading saved analyses...</span>
+        </div>
+      ) : visibleAnalyses.length === 0 ? (
+        statusFilter !== "all" || search.trim() ? (
+          <div className="empty-state-row">
+            <p className="empty-state">
+              No analyses match the selected filters.
+            </p>
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => {
+                setStatusFilter("all");
+                setSearch("");
+              }}
+            >
+              Reset Filters
+            </button>
+          </div>
+        ) : (
+          <p className="empty-state">
+            No analyses have been saved yet. Start a new analysis from the
+            Workspace tab.
+          </p>
+        )
       ) : (
         <ul className="history-list">
           {visibleAnalyses.map((item) => {

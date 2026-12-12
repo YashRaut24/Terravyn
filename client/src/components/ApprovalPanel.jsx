@@ -1,21 +1,7 @@
 import { useEffect, useState } from "react";
-import axios from "axios";
 
 import { approveAnalysis } from "../api/client";
-
-function extractApproveError(error) {
-  if (axios.isAxiosError(error)) {
-    const detail = error.response?.data?.detail;
-    if (typeof detail === "string" && detail.trim()) {
-      return detail;
-    }
-    return error.message || "Failed to approve analysis.";
-  }
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return "Failed to approve analysis.";
-}
+import { getErrorMessage } from "../utils/errors";
 
 function defaultRegionFor(analysis) {
   return (
@@ -89,7 +75,7 @@ export function ApprovalPanel({ analysis, onApproved }) {
       });
       onApproved(updated);
     } catch (err) {
-      setError(extractApproveError(err));
+      setError(getErrorMessage(err, "Failed to approve analysis."));
     } finally {
       setSubmitting(false);
     }

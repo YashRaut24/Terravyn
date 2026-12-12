@@ -1,44 +1,51 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { checkHealth, listAnalyses } from "./api/client";
+import { checkHealth, getAnalysis, listAnalyses } from "./api/client";
 import { AnalysisForm } from "./components/AnalysisForm";
 import { ApprovalPanel } from "./components/ApprovalPanel";
 import { HistoryPage } from "./components/HistoryPage";
 import { LiveTraceView } from "./components/LiveTraceView";
 import { ReportView } from "./components/ReportView";
 import { ScoreTable } from "./components/ScoreTable";
+import { getErrorMessage } from "./utils/errors";
 
 export function App() {
   const [connection, setConnection] = useState("checking");
   const [analyses, setAnalyses] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [page, setPage] = useState("workspace");
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [initialError, setInitialError] = useState(null);
+  const [loadingSelection, setLoadingSelection] = useState(false);
+  const [selectionError, setSelectionError] = useState(null);
+
+  const loadInitialState = useCallback(async () => {
+    setInitialLoading(true);
+    setInitialError(null);
+    setConnection("checking");
+    try {
+      await checkHealth();
+      setConnection("connected");
+      const recent = await listAnalyses({ limit: 50 });
+      setAnalyses(recent);
+      setSelectedId((prev) =>
+        prev && recent.some((item) => item.id === prev)
+          ? prev
+          : recent[0]?.id ?? null
+      );
+    } catch (err) {
+      setConnection("disconnected");
+      setInitialError(
+        getErrorMessage(err, "Unable to connect to the Terravyn API.")
+      );
+    } finally {
+      setInitialLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
-
-    async function loadInitialState() {
-      try {
-        await checkHealth();
-        if (!active) return;
-        setConnection("connected");
-        const recent = await listAnalyses({ limit: 50 });
-        if (!active) return;
-        setAnalyses(recent);
-        if (recent.length > 0) {
-          setSelectedId(recent[0].id);
-        }
-      } catch {
-        if (!active) return;
-        setConnection("disconnected");
-      }
-    }
-
-    loadInitialState();
-    return () => {
-      active = false;
-    };
-  }, []);
+    void loadInitialState();
+  }, [loadInitialState]);
 
   const handleCreated = useCallback((analysis) => {
     setAnalyses((prev) => [
@@ -48,6 +55,8 @@ export function App() {
     setSelectedId(analysis.id);
     setPage("workspace");
     setConnection("connected");
+    setInitialError(null);
+    setSelectionError(null);
   }, []);
 
   const handleAnalysisUpdate = useCallback((updated) => {
@@ -76,11 +85,34 @@ export function App() {
     });
   }, []);
 
-  const handleSelectFromHistory = useCallback((analysis) => {
-    handleAnalysisUpdate(analysis);
-    setSelectedId(analysis.id);
-    setPage("workspace");
-  }, [handleAnalysisUpdate]);
+  const handleSelectAnalysis = useCallback(
+    async (analysisId) => {
+      setSelectedId(analysisId);
+      setSelectionError(null);
+      setLoadingSelection(true);
+      try {
+        const fresh = await getAnalysis(analysisId);
+        handleAnalysisUpdate(fresh);
+      } catch (err) {
+        setSelectionError(
+          getErrorMessage(err, "Failed to refresh selected analysis.")
+        );
+      } finally {
+        setLoadingSelection(false);
+      }
+    },
+    [handleAnalysisUpdate]
+  );
+
+  const handleSelectFromHistory = useCallback(
+    (analysis) => {
+      handleAnalysisUpdate(analysis);
+      setSelectedId(analysis.id);
+      setSelectionError(null);
+      setPage("workspace");
+    },
+    [handleAnalysisUpdate]
+  );
 
   const selectedAnalysis =
     analyses.find((item) => item.id === selectedId) ?? null;
@@ -130,6 +162,20 @@ export function App() {
         </div>
       </header>
 
+      {initialError && (
+        <div className="form-error error-banner" role="alert">
+          <span>{initialError}</span>
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => void loadInitialState()}
+            disabled={initialLoading}
+          >
+            {initialLoading ? "Retrying..." : "Retry Connection"}
+          </button>
+        </div>
+      )}
+
       {page === "history" ? (
         <HistoryPage
           analyses={analyses}
@@ -141,8 +187,36 @@ export function App() {
         <>
           <AnalysisForm onCreated={handleCreated} />
 
-          {selectedAnalysis && (
+          {selectionError && (
+            <div className="form-error error-banner" role="alert">
+              <span>{selectionError}</span>
+            </div>
+          )}
+
+          {loadingSelection && (
+            <div className="card state-banner state-banner--loading" role="status">
+              <span className="spinner" aria-hidden="true" />
+              <span>Loading analysis details...</span>
+            </div>
+          )}
+
+          {selectedAnalysis ? (
             <>
+              {selectedAnalysis.status === "failed" && (
+                <section
+                  className="card analysis-failed-card"
+                  aria-label="Analysis failure"
+                >
+                  <div className="approval-header">
+                    <span className="badge badge--failed">failed</span>
+                    <h2>Analysis Failed</h2>
+                    <p className="muted-text">
+                      {selectedAnalysis.error ||
+                        "An unexpected error stopped the research run."}
+                    </p>
+                  </div>
+                </section>
+              )}
               <ApprovalPanel
                 analysis={selectedAnalysis}
                 onApproved={handleAnalysisUpdate}
@@ -154,6 +228,22 @@ export function App() {
                 onAnalysisUpdate={handleAnalysisUpdate}
               />
             </>
+          ) : initialLoading ? (
+            <section className="card">
+              <div className="state-banner state-banner--loading" role="status">
+                <span className="spinner" aria-hidden="true" />
+                <span>Connecting and loading saved analyses...</span>
+              </div>
+            </section>
+          ) : (
+            !initialError && (
+              <section className="card">
+                <p className="empty-state">
+                  No analyses yet. Fill out the form above to launch your first
+                  market-entry research run.
+                </p>
+              </section>
+            )
           )}
 
           <section className="card">
@@ -167,8 +257,13 @@ export function App() {
                 View All History
               </button>
             </div>
-            {analyses.length === 0 ? (
-              <p className="muted-text">No analyses recorded yet.</p>
+            {initialLoading ? (
+              <div className="state-banner state-banner--loading" role="status">
+                <span className="spinner" aria-hidden="true" />
+                <span>Loading recent analyses...</span>
+              </div>
+            ) : analyses.length === 0 ? (
+              <p className="empty-state">No analyses recorded yet.</p>
             ) : (
               <ul className="analysis-list">
                 {analyses.slice(0, 5).map((item) => (
@@ -181,7 +276,7 @@ export function App() {
                     <button
                       type="button"
                       className="analysis-list-button"
-                      onClick={() => setSelectedId(item.id)}
+                      onClick={() => void handleSelectAnalysis(item.id)}
                     >
                       <div>
                         <strong>{item.product}</strong>
