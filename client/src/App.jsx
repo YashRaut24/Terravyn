@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { checkHealth, listAnalyses } from "./api/client";
 import { AnalysisForm } from "./components/AnalysisForm";
 import { LiveTraceView } from "./components/LiveTraceView";
+import { ScoreTable } from "./components/ScoreTable";
 
 export function App() {
   const [connection, setConnection] = useState("checking");
@@ -85,10 +86,13 @@ export function App() {
       <AnalysisForm onCreated={handleCreated} />
 
       {selectedAnalysis && (
-        <LiveTraceView
-          analysis={selectedAnalysis}
-          onAnalysisUpdate={handleAnalysisUpdate}
-        />
+        <>
+          <ScoreTable analysis={selectedAnalysis} />
+          <LiveTraceView
+            analysis={selectedAnalysis}
+            onAnalysisUpdate={handleAnalysisUpdate}
+          />
+        </>
       )}
 
       <section className="card">
