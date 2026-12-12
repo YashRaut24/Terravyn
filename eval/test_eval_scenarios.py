@@ -1,5 +1,9 @@
+import json
+from pathlib import Path
+import tempfile
 import unittest
 
+from eval.evaluate import evaluate_all, format_report, main as eval_main
 from eval.runner import evaluate_scenario, load_scenarios
 
 
@@ -21,6 +25,39 @@ class EvaluationScenarioTests(unittest.TestCase):
             with self.subTest(scenario=scenario["id"]):
                 failures = evaluate_scenario(scenario)
                 self.assertEqual(failures, [])
+
+    def test_evaluation_script_measures_task_success_groundedness_steps_and_recovery(self):
+        summary = evaluate_all()
+
+        self.assertEqual(summary.total_scenarios, 7)
+        self.assertEqual(summary.passed_scenarios, 7)
+        self.assertEqual(summary.task_success_rate, 1.0)
+        self.assertGreater(summary.total_claims, 0)
+        self.assertEqual(summary.grounded_claims, summary.total_claims)
+        self.assertEqual(summary.confidence_bounded_claims, summary.total_claims)
+        self.assertEqual(summary.groundedness_rate, 1.0)
+        self.assertGreater(summary.avg_tool_calls_per_region, 0.0)
+        self.assertGreater(summary.avg_trace_steps_per_region, 0.0)
+        self.assertGreater(summary.total_recovery_triggers, 0)
+        self.assertEqual(summary.total_recovery_successes, summary.total_recovery_triggers)
+        self.assertEqual(summary.recovery_rate, 1.0)
+
+        rendered = format_report(summary)
+        self.assertIn("Task Success:", rendered)
+        self.assertIn("Groundedness:", rendered)
+        self.assertIn("Steps / Region:", rendered)
+        self.assertIn("Recovery:", rendered)
+
+    def test_evaluation_cli_writes_json_metrics_file(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            output_path = Path(tmpdir) / "metrics.json"
+            exit_code = eval_main(["--output", str(output_path)])
+            self.assertEqual(exit_code, 0)
+            payload = json.loads(output_path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["task_success_rate"], 1.0)
+            self.assertEqual(payload["groundedness_rate"], 1.0)
+            self.assertEqual(payload["recovery_rate"], 1.0)
+            self.assertEqual(len(payload["scenarios"]), 7)
 
 
 if __name__ == "__main__":
