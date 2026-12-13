@@ -1,7 +1,10 @@
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
+import hmac
 import json
+import logging
+import os
 import threading
 
 from fastapi import (
@@ -41,8 +44,52 @@ from server.schemas import (
 from server.scoring import rescore_for_price_band
 
 TERMINAL_RUN_STATUSES = {"awaiting_approval", "approved", "failed"}
+logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/analyses", tags=["analyses"])
+
+def _parse_max_concurrent() -> int:
+    raw = os.getenv("MAX_CONCURRENT_ANALYSES", "4").strip()
+    try:
+        parsed = int(raw)
+    except ValueError:
+        return 4
+    return max(1, parsed)
+
+
+_execution_semaphore = threading.BoundedSemaphore(_parse_max_concurrent())
+
+
+def require_api_auth(
+    request: Request,
+    token: str | None = Query(default=None),
+) -> None:
+    """Enforce bearer/API-key auth when API_AUTH_TOKEN is configured."""
+    expected = os.getenv("API_AUTH_TOKEN", "").strip()
+    if not expected:
+        return
+
+    auth_header = request.headers.get("authorization", "")
+    bearer_token = ""
+    if auth_header.lower().startswith("bearer "):
+        bearer_token = auth_header[7:].strip()
+
+    candidate = (
+        bearer_token
+        or request.headers.get("x-api-key", "").strip()
+        or (token.strip() if token else "")
+    )
+    if not candidate or not hmac.compare_digest(candidate, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid API authentication token",
+        )
+
+
+router = APIRouter(
+    prefix="/api/analyses",
+    tags=["analyses"],
+    dependencies=[Depends(require_api_auth)],
+)
 
 
 class AnalysisEventBroker:
@@ -165,68 +212,70 @@ def execute_analysis(
     broker: AnalysisEventBroker,
 ) -> None:
     """Run an analysis in the background while persisting and publishing progress."""
-    analysis = load_analysis(db, analysis_id)
-    if analysis is None:
-        return
+    with _execution_semaphore:
+        analysis = load_analysis(db, analysis_id)
+        if analysis is None:
+            return
 
-    analysis.status = "running"
-    analysis.error = None
-    save_analysis(db, analysis)
-    broker.publish(
-        analysis_id,
-        "status_changed",
-        {"id": analysis.id, "status": analysis.status},
-    )
-
-    def on_progress(
-        event_name: str,
-        updated_analysis: Analysis,
-        payload: dict[str, object],
-    ) -> None:
-        seq = payload.get("seq")
-        if isinstance(seq, int) and updated_analysis.trace:
-            matching_event = next(
-                (item for item in reversed(updated_analysis.trace) if item.seq == seq),
-                None,
-            )
-            if matching_event is not None:
-                save_trace_event(db, updated_analysis.id, matching_event)
-        save_analysis(db, updated_analysis, sync_traces=False)
-        broker.publish(
-            analysis_id,
-            event_name,
-            {
-                "id": updated_analysis.id,
-                "status": updated_analysis.status,
-                **payload,
-            },
-        )
-
-    try:
-        run_analysis(analysis, on_progress=on_progress)
+        analysis.status = "running"
+        analysis.error = None
         save_analysis(db, analysis)
         broker.publish(
             analysis_id,
             "status_changed",
-            {
-                "id": analysis.id,
-                "status": analysis.status,
-                "analysis": analysis.model_dump(mode="json"),
-            },
+            {"id": analysis.id, "status": analysis.status},
         )
-    except Exception as exc:
-        analysis.status = "failed"
-        analysis.error = str(exc)
-        save_analysis(db, analysis)
-        broker.publish(
-            analysis_id,
-            "error",
-            {
-                "id": analysis.id,
-                "status": "failed",
-                "error": str(exc),
-            },
-        )
+
+        def on_progress(
+            event_name: str,
+            updated_analysis: Analysis,
+            payload: dict[str, object],
+        ) -> None:
+            seq = payload.get("seq")
+            if isinstance(seq, int) and updated_analysis.trace:
+                matching_event = next(
+                    (item for item in reversed(updated_analysis.trace) if item.seq == seq),
+                    None,
+                )
+                if matching_event is not None:
+                    save_trace_event(db, updated_analysis.id, matching_event)
+            save_analysis(db, updated_analysis, sync_traces=False)
+            broker.publish(
+                analysis_id,
+                event_name,
+                {
+                    "id": updated_analysis.id,
+                    "status": updated_analysis.status,
+                    **payload,
+                },
+            )
+
+        try:
+            run_analysis(analysis, on_progress=on_progress)
+            save_analysis(db, analysis)
+            broker.publish(
+                analysis_id,
+                "status_changed",
+                {
+                    "id": analysis.id,
+                    "status": analysis.status,
+                    "analysis": analysis.model_dump(mode="json"),
+                },
+            )
+        except Exception as exc:
+            logger.exception("Analysis %s failed", analysis_id)
+            analysis.status = "failed"
+            analysis.error = str(exc)
+            save_analysis(db, analysis)
+            broker.publish(
+                analysis_id,
+                "error",
+                {
+                    "id": analysis.id,
+                    "status": "failed",
+                    "error": str(exc),
+                },
+            )
 
 
 @router.post("", response_model=Analysis, status_code=status.HTTP_201_CREATED)

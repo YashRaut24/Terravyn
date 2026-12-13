@@ -17,9 +17,10 @@ if not MONGODB_URI:
 
 ANALYSES_COLLECTION = "analyses"
 TRACES_COLLECTION = "traces"
+MONGODB_DB_NAME = os.getenv("MONGODB_DB_NAME", "terravyn").strip() or "terravyn"
 
 client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=5000)
-database: Database = client["terravyn"]
+database: Database = client[MONGODB_DB_NAME]
 
 
 def ensure_indexes(db: Database) -> None:
@@ -145,3 +146,15 @@ def list_analyses_from_db(
             analysis.trace = stored_traces
         analyses.append(analysis)
     return analyses
+
+
+def recover_stale_analyses(db: Database) -> int:
+    """Mark in-flight running analyses as failed after a server restart."""
+    stale = list_analyses_from_db(db, status_filter="running", limit=200)
+    for analysis in stale:
+        analysis.status = "failed"
+        analysis.error = (
+            "Analysis interrupted by a server restart; please start a new run."
+        )
+        save_analysis(db, analysis, sync_traces=False)
+    return len(stale)

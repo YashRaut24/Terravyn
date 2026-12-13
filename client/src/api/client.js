@@ -1,11 +1,15 @@
 import axios from "axios";
 
-const baseURL = import.meta.env.VITE_API_BASE_URL ?? "";
+const baseURL = (import.meta.env.VITE_API_BASE_URL ?? "")
+  .trim()
+  .replace(/\/+$/, "");
+const apiAuthToken = (import.meta.env.VITE_API_AUTH_TOKEN ?? "").trim();
 
 export const apiClient = axios.create({
   baseURL,
   headers: {
     "Content-Type": "application/json",
+    ...(apiAuthToken ? { Authorization: `Bearer ${apiAuthToken}` } : {}),
   },
 });
 
@@ -57,6 +61,13 @@ export async function runWhatIfPricing(analysisId, priceBand) {
 
 export function getAnalysisStreamUrl(analysisId, afterSeq = 0) {
   const path = `/api/analyses/${encodeURIComponent(analysisId)}/stream`;
-  const query = afterSeq > 0 ? `?after_seq=${afterSeq}` : "";
-  return `${baseURL}${path}${query}`;
+  const params = new URLSearchParams();
+  if (afterSeq > 0) {
+    params.set("after_seq", String(afterSeq));
+  }
+  if (apiAuthToken) {
+    params.set("token", apiAuthToken);
+  }
+  const query = params.toString();
+  return `${baseURL}${path}${query ? `?${query}` : ""}`;
 }
