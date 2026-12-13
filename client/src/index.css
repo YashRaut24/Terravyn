@@ -1164,6 +1164,128 @@ body {
   background: #fef2f2;
 }
 
+.what-if-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.what-if-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.what-if-form {
+  margin-top: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.what-if-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.what-if-input-field {
+  flex: 1;
+}
+
+.what-if-results {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #e2e8f0;
+}
+
+.what-if-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.5rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 0.9rem;
+}
+
+.what-if-shift {
+  margin-left: 0.45rem;
+}
+
+.what-if-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.85rem;
+  margin-top: 0.85rem;
+}
+
+.what-if-region-card {
+  padding: 0.85rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.55rem;
+  background: #f8fafc;
+}
+
+.what-if-region-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.what-if-region-head p {
+  margin: 0.15rem 0 0;
+  font-size: 0.88rem;
+}
+
+.delta-pill {
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: #e2e8f0;
+  color: #334155;
+  white-space: nowrap;
+}
+
+.delta-pill--up {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.delta-pill--down {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.what-if-region-summary {
+  margin: 0.55rem 0 0;
+  font-size: 0.86rem;
+  color: #334155;
+}
+
+.what-if-topic-list {
+  list-style: none;
+  margin: 0.65rem 0 0;
+  padding: 0.55rem 0 0;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.what-if-topic-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  color: #1e293b;
+}
+
 @media (max-width: 640px) {
   .form-grid {
     grid-template-columns: 1fr;

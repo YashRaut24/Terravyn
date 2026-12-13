@@ -7,6 +7,7 @@ import { HistoryPage } from "./components/HistoryPage";
 import { LiveTraceView } from "./components/LiveTraceView";
 import { ReportView } from "./components/ReportView";
 import { ScoreTable } from "./components/ScoreTable";
+import { WhatIfPricing } from "./components/WhatIfPricing";
 import { getErrorMessage } from "./utils/errors";
 
 export function App() {
@@ -222,6 +223,7 @@ export function App() {
                 onApproved={handleAnalysisUpdate}
               />
               <ScoreTable analysis={selectedAnalysis} />
+              <WhatIfPricing analysis={selectedAnalysis} />
               <ReportView analysis={selectedAnalysis} />
               <LiveTraceView
                 analysis={selectedAnalysis}

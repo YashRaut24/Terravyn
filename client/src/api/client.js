@@ -47,6 +47,14 @@ export async function approveAnalysis(analysisId, payload) {
   return data;
 }
 
+export async function runWhatIfPricing(analysisId, priceBand) {
+  const { data } = await apiClient.post(
+    `/api/analyses/${encodeURIComponent(analysisId)}/what-if`,
+    { price_band: priceBand }
+  );
+  return data;
+}
+
 export function getAnalysisStreamUrl(analysisId, afterSeq = 0) {
   const path = `/api/analyses/${encodeURIComponent(analysisId)}/stream`;
   const query = afterSeq > 0 ? `?after_seq=${afterSeq}` : "";

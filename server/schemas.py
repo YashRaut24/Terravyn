@@ -207,3 +207,30 @@ class ApproveAnalysisRequest(Schema):
             return None
         cleaned = value.strip()
         return cleaned or None
+
+
+class WhatIfPriceRequest(Schema):
+    price_band: str = Field(min_length=1)
+
+    @field_validator("price_band")
+    @classmethod
+    def _strip_price_band(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("price_band must not be blank")
+        return cleaned
+
+
+class WhatIfRegionResult(Schema):
+    region: str
+    baseline_overall_score: float = Field(ge=0, le=100)
+    what_if_score: RegionScore
+    score_delta: float
+
+
+class WhatIfResponse(Schema):
+    analysis_id: str
+    baseline_price_band: str
+    what_if_price_band: str
+    comparison: RegionComparison
+    regions: list[WhatIfRegionResult]

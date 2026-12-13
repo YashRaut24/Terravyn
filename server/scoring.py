@@ -14,6 +14,8 @@ from server.schemas import (
     RegionScore,
     Topic,
     TopicScore,
+    WhatIfRegionResult,
+    WhatIfResponse,
 )
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -232,4 +234,66 @@ def score_region(
         topic_scores=topic_scores,
         cited_finding_ids=cited_finding_ids,
         open_gaps=list(state.open_gaps),
+    )
+
+
+def rescore_for_price_band(
+    analysis: Analysis,
+    price_band: str,
+    client: Groq | None = None,
+    model: str | None = None,
+) -> WhatIfResponse:
+    """Re-score an analysis under an alternate price band without mutating it."""
+    from server.comparison import compare_regions
+
+    if not analysis.agent_states:
+        raise ValueError(
+            "Analysis has no researched region states to re-score."
+        )
+
+    simulated_scores: dict[str, RegionScore] = {}
+    simulated = analysis.model_copy(
+        update={
+            "price_band": price_band,
+            "region_scores": simulated_scores,
+            "comparison": None,
+        }
+    )
+
+    for region in analysis.regions:
+        state = analysis.agent_states.get(region)
+        if state is None:
+            state = AgentState(region=region)
+            simulated.agent_states[region] = state
+        simulated_scores[region] = score_region(
+            simulated,
+            state,
+            client=client,
+            model=model,
+        )
+
+    comparison = compare_regions(simulated)
+    region_results: list[WhatIfRegionResult] = []
+    for row in comparison.regions:
+        baseline = (
+            analysis.region_scores[row.region].overall_score
+            if row.region in analysis.region_scores
+            else 0.0
+        )
+        what_if_score = simulated_scores[row.region]
+        region_results.append(
+            WhatIfRegionResult(
+                region=row.region,
+                baseline_overall_score=baseline,
+                what_if_score=what_if_score,
+                score_delta=round(what_if_score.overall_score - baseline, 2),
+            )
+        )
+
+    return WhatIfResponse(
+        analysis_id=analysis.id,
+        baseline_price_band=analysis.price_band,
+        what_if_price_band=price_band,
+        comparison=comparison,
+        regions=region_results,
     )

@@ -35,7 +35,10 @@ from server.schemas import (
     CreateAnalysisRequest,
     TraceEvent,
     TraceKind,
+    WhatIfPriceRequest,
+    WhatIfResponse,
 )
+from server.scoring import rescore_for_price_band
 
 TERMINAL_RUN_STATUSES = {"awaiting_approval", "approved", "failed"}
 
@@ -504,3 +507,28 @@ def approve_analysis(
         },
     )
     return analysis
+
+
+@router.post("/{analysis_id}/what-if", response_model=WhatIfResponse)
+def what_if_pricing(
+    analysis_id: str,
+    payload: WhatIfPriceRequest,
+    db: Database = Depends(get_database),
+) -> WhatIfResponse:
+    """Re-score a researched analysis under an alternate price band without saving changes."""
+    analysis = load_analysis(db, analysis_id)
+    if analysis is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Analysis not found",
+        )
+    if analysis.status in {"pending", "running"} or not analysis.agent_states:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"What-if pricing requires completed research; current status is "
+                f"{analysis.status!r}."
+            ),
+        )
+
+    return rescore_for_price_band(analysis, payload.price_band)
