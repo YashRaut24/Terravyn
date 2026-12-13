@@ -5,7 +5,13 @@ from unittest.mock import patch
 import httpx
 from pydantic import ValidationError
 
-from server.web_tools import WebSearchInput, web_search
+from server.web_tools import (
+    SearchCache,
+    WebSearchInput,
+    clear_search_cache,
+    get_search_cache_stats,
+    web_search,
+)
 
 
 class WebSearchInputTests(unittest.TestCase):
@@ -33,6 +39,12 @@ class WebSearchInputTests(unittest.TestCase):
 
 
 class WebSearchTests(unittest.TestCase):
+    def setUp(self) -> None:
+        clear_search_cache()
+
+    def tearDown(self) -> None:
+        clear_search_cache()
+
     @patch.dict(os.environ, {"SEARCH_API_KEY": "test-key"})
     @patch("server.web_tools.httpx.post")
     def test_returns_title_snippet_and_url(self, post):
@@ -91,6 +103,77 @@ class WebSearchTests(unittest.TestCase):
 
         with self.assertRaises(httpx.HTTPStatusError):
             web_search(WebSearchInput(query="regional market size"))
+
+    @patch.dict(os.environ, {"SEARCH_API_KEY": "test-key"})
+    @patch("server.web_tools.httpx.post")
+    def test_caches_normalized_queries_and_returns_isolated_copies(self, post):
+        post.return_value = httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "title": "Market report",
+                        "content": "Cached snippet.",
+                        "url": "https://example.com/cached",
+                    }
+                ]
+            },
+            request=httpx.Request("POST", "https://api.tavily.com/search"),
+        )
+
+        first = web_search(WebSearchInput(query="North America  bottle demand"))
+        first["results"][0]["title"] = "Mutated by caller"
+
+        second = web_search(WebSearchInput(query="north america bottle demand"))
+
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(second["query"], "north america bottle demand")
+        self.assertEqual(second["results"][0]["title"], "Market report")
+        self.assertEqual(
+            get_search_cache_stats(),
+            {"hits": 1, "misses": 1, "size": 1},
+        )
+
+    @patch.dict(
+        os.environ,
+        {"SEARCH_API_KEY": "test-key", "SEARCH_CACHE_ENABLED": "false"},
+    )
+    @patch("server.web_tools.httpx.post")
+    def test_can_disable_search_cache_via_env(self, post):
+        post.return_value = httpx.Response(
+            200,
+            json={"results": []},
+            request=httpx.Request("POST", "https://api.tavily.com/search"),
+        )
+
+        web_search(WebSearchInput(query="fresh query"))
+        web_search(WebSearchInput(query="fresh query"))
+
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(get_search_cache_stats()["size"], 0)
+
+
+class SearchCacheUnitTests(unittest.TestCase):
+    def test_expires_entries_after_ttl(self):
+        with patch("server.web_tools.time.monotonic", side_effect=[100.0, 105.0, 111.0]):
+            cache = SearchCache(ttl_seconds=10.0, max_entries=4)
+            cache.set("query", 1, [{"title": "A"}])
+
+            self.assertEqual(cache.get("query", 1), [{"title": "A"}])
+            self.assertIsNone(cache.get("query", 1))
+            self.assertEqual(cache.stats(), {"hits": 1, "misses": 1, "size": 0})
+
+    def test_evicts_least_recently_used_entry_when_full(self):
+        cache = SearchCache(ttl_seconds=60.0, max_entries=2)
+        cache.set("q1", 1, [{"title": "1"}])
+        cache.set("q2", 1, [{"title": "2"}])
+        # Access q1 so q2 becomes least recently used
+        self.assertEqual(cache.get("q1", 1), [{"title": "1"}])
+        cache.set("q3", 1, [{"title": "3"}])
+
+        self.assertIsNone(cache.get("q2", 1))
+        self.assertEqual(cache.get("q1", 1), [{"title": "1"}])
+        self.assertEqual(cache.get("q3", 1), [{"title": "3"}])
 
 
 if __name__ == "__main__":
