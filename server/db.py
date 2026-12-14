@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
+from fastapi import Request
 from pymongo import MongoClient
 from pymongo.database import Database
 
@@ -17,22 +18,41 @@ if not MONGODB_URI:
 
 ANALYSES_COLLECTION = "analyses"
 TRACES_COLLECTION = "traces"
+USERS_COLLECTION = "users"
+SESSIONS_COLLECTION = "sessions"
 MONGODB_DB_NAME = os.getenv("MONGODB_DB_NAME", "terravyn").strip() or "terravyn"
 
 client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=5000)
 database: Database = client[MONGODB_DB_NAME]
 
 
+def get_database(request: Request) -> Database:
+    """Resolve the active MongoDB database from app state or default client."""
+    db = getattr(request.app.state, "database", None)
+    return db if db is not None else database
+
+
 def ensure_indexes(db: Database) -> None:
-    """Create MongoDB indexes for analyses and traces collections."""
+    """Create MongoDB indexes for analyses, traces, users, and sessions collections."""
     analyses = db[ANALYSES_COLLECTION]
     analyses.create_index([("id", 1)], unique=True)
     analyses.create_index([("created_at", -1)])
     analyses.create_index([("status", 1), ("created_at", -1)])
+    analyses.create_index([("owner_id", 1), ("created_at", -1)])
+    analyses.create_index([("owner_id", 1), ("status", 1), ("created_at", -1)])
 
     traces = db[TRACES_COLLECTION]
     traces.create_index([("analysis_id", 1), ("seq", 1)], unique=True)
     traces.create_index([("analysis_id", 1), ("kind", 1), ("seq", 1)])
+
+    users = db[USERS_COLLECTION]
+    users.create_index([("id", 1)], unique=True)
+    users.create_index([("email", 1)], unique=True)
+
+    sessions = db[SESSIONS_COLLECTION]
+    sessions.create_index([("token_hash", 1)], unique=True)
+    sessions.create_index([("user_id", 1)])
+    sessions.create_index([("expires_at", 1)], expireAfterSeconds=0)
 
 
 def _serialize_analysis(analysis: Analysis) -> dict[str, object]:
@@ -127,11 +147,14 @@ def list_analyses_from_db(
     db: Database,
     status_filter: AnalysisStatus | None = None,
     limit: int = 50,
+    owner_id: str | None = None,
 ) -> list[Analysis]:
     """List stored analyses newest first with hydrated trace events."""
     query: dict[str, object] = {}
     if status_filter is not None:
         query["status"] = status_filter
+    if owner_id is not None:
+        query["owner_id"] = owner_id
     cursor = (
         db[ANALYSES_COLLECTION]
         .find(query)

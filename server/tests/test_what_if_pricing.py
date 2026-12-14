@@ -11,7 +11,7 @@ from server.main import app
 from server.routes import AnalysisEventBroker
 from server.schemas import AgentState, Analysis, Finding, RegionScore, TopicScore
 from server.scoring import TOPIC_WEIGHTS, rescore_for_price_band
-from server.tests.test_analysis_routes import FakeDatabase
+from server.tests.test_analysis_routes import FakeDatabase, create_test_auth
 
 
 def _completion(payload: dict[str, object]) -> SimpleNamespace:
@@ -50,7 +50,9 @@ class WhatIfPricingTests(unittest.TestCase):
         self.broker = AnalysisEventBroker()
         app.state.database = self.db
         app.state.event_broker = self.broker
+        self.user, headers, _ = create_test_auth(self.db)
         self.client = TestClient(app)
+        self.client.headers.update(headers)
 
     def tearDown(self) -> None:
         app.state.database = None
@@ -75,6 +77,7 @@ class WhatIfPricingTests(unittest.TestCase):
         )
         return Analysis(
             id="what-if-1",
+            owner_id=self.user.id,
             product="Reusable bottle",
             price_band="mid-range",
             target_customer="commuters",
@@ -195,6 +198,7 @@ class WhatIfPricingTests(unittest.TestCase):
 
         pending = Analysis(
             id="pending-1",
+            owner_id=self.user.id,
             product="Reusable bottle",
             price_band="mid-range",
             target_customer="commuters",

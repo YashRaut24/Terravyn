@@ -3,14 +3,16 @@ from datetime import datetime, timedelta, timezone
 import json
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from server.auth import create_session, create_user_account
 from server.main import app
 from server.routes import AnalysisEventBroker, execute_analysis, save_analysis
-from server.schemas import Analysis
+from server.schemas import Analysis, RegisterRequest, UserPublic
 
 
 class FakeCursor:
@@ -65,6 +67,26 @@ class FakeCollection:
             if upsert:
                 self._docs.append(deepcopy(replacement))
 
+    def insert_one(self, document: dict[str, object]) -> SimpleNamespace:
+        with self._lock:
+            self._docs.append(deepcopy(document))
+        return SimpleNamespace(inserted_id=document.get("id"))
+
+    def delete_one(self, filter_query: dict[str, object]) -> SimpleNamespace:
+        with self._lock:
+            for index, doc in enumerate(self._docs):
+                if self._matches(doc, filter_query):
+                    del self._docs[index]
+                    return SimpleNamespace(deleted_count=1)
+        return SimpleNamespace(deleted_count=0)
+
+    def delete_many(self, filter_query: dict[str, object]) -> SimpleNamespace:
+        with self._lock:
+            kept = [doc for doc in self._docs if not self._matches(doc, filter_query)]
+            deleted = len(self._docs) - len(kept)
+            self._docs = kept
+        return SimpleNamespace(deleted_count=deleted)
+
     def find_one(self, filter_query: dict[str, object]) -> dict[str, object] | None:
         with self._lock:
             for doc in self._docs:
@@ -110,13 +132,31 @@ def _parse_sse_frames(body: str) -> list[tuple[str, dict[str, object]]]:
     return frames
 
 
+def create_test_auth(
+    db: FakeDatabase,
+    *,
+    name: str = "Test User",
+    email: str = "tester@terravyn.dev",
+    password: str = "TestPassword123!",
+) -> tuple[UserPublic, dict[str, str], str]:
+    """Create a user and active session in FakeDatabase for route tests."""
+    user = create_user_account(
+        db,
+        RegisterRequest(name=name, email=email, password=password),
+    )
+    token = create_session(db, user.id)
+    return user, {"Authorization": f"Bearer {token}"}, token
+
+
 class AnalysisRoutesTests(unittest.TestCase):
     def setUp(self) -> None:
         self.db = FakeDatabase()
         self.broker = AnalysisEventBroker()
         app.state.database = self.db
         app.state.event_broker = self.broker
+        self.user, headers, self.token = create_test_auth(self.db)
         self.client = TestClient(app)
+        self.client.headers.update(headers)
 
     def tearDown(self) -> None:
         app.state.database = None
@@ -144,6 +184,7 @@ class AnalysisRoutesTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 201)
         created = response.json()
+        self.assertEqual(created["owner_id"], self.user.id)
         self.assertEqual(created["status"], "pending")
         self.assertEqual(created["product"], "Reusable bottle")
         run_analysis_mock.assert_called_once()
@@ -167,6 +208,7 @@ class AnalysisRoutesTests(unittest.TestCase):
     @patch("server.routes.run_analysis", side_effect=RuntimeError("Groq unavailable"))
     def test_execute_analysis_marks_failed_on_exception(self, _run_analysis_mock):
         analysis = Analysis(
+            owner_id=self.user.id,
             product="Reusable bottle",
             price_band="mid-range",
             target_customer="commuters",
@@ -185,6 +227,7 @@ class AnalysisRoutesTests(unittest.TestCase):
         now = datetime.now(timezone.utc)
         older = Analysis(
             id="analysis-old",
+            owner_id=self.user.id,
             product="Old product",
             price_band="low",
             target_customer="students",
@@ -194,6 +237,7 @@ class AnalysisRoutesTests(unittest.TestCase):
         )
         newer = Analysis(
             id="analysis-new",
+            owner_id=self.user.id,
             product="New product",
             price_band="mid-range",
             target_customer="commuters",
@@ -221,6 +265,7 @@ class AnalysisRoutesTests(unittest.TestCase):
     def test_approve_analysis_transitions_status_and_validates_state(self):
         awaiting = Analysis(
             id="analysis-ready",
+            owner_id=self.user.id,
             product="Reusable bottle",
             price_band="mid-range",
             target_customer="commuters",
@@ -229,6 +274,7 @@ class AnalysisRoutesTests(unittest.TestCase):
         )
         pending = Analysis(
             id="analysis-pending",
+            owner_id=self.user.id,
             product="Reusable bottle",
             price_band="mid-range",
             target_customer="commuters",
@@ -260,6 +306,7 @@ class AnalysisRoutesTests(unittest.TestCase):
     def test_stream_analysis_returns_snapshot_and_done_when_already_terminal(self):
         analysis = Analysis(
             id="analysis-done",
+            owner_id=self.user.id,
             product="Reusable bottle",
             price_band="mid-range",
             target_customer="commuters",
@@ -287,6 +334,7 @@ class AnalysisRoutesTests(unittest.TestCase):
     def test_stream_analysis_emits_live_events_until_completion(self):
         analysis = Analysis(
             id="analysis-live",
+            owner_id=self.user.id,
             product="Reusable bottle",
             price_band="mid-range",
             target_customer="commuters",

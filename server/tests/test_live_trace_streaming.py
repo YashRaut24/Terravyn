@@ -12,7 +12,7 @@ from server.agent import run_analysis
 from server.main import app
 from server.routes import AnalysisEventBroker, execute_analysis, save_analysis
 from server.schemas import Analysis, TraceEvent
-from server.tests.test_analysis_routes import FakeDatabase
+from server.tests.test_analysis_routes import FakeDatabase, create_test_auth
 
 
 def _completion(content: str | None = None, tool_calls=None) -> SimpleNamespace:
@@ -62,7 +62,9 @@ class LiveTraceStreamingTests(unittest.TestCase):
         self.broker = AnalysisEventBroker()
         app.state.database = self.db
         app.state.event_broker = self.broker
+        self.user, headers, _ = create_test_auth(self.db)
         self.client = TestClient(app)
+        self.client.headers.update(headers)
 
     def tearDown(self) -> None:
         app.state.database = None
@@ -195,6 +197,7 @@ class LiveTraceStreamingTests(unittest.TestCase):
 
         analysis = Analysis(
             id="live-trace-1",
+            owner_id=self.user.id,
             product="Reusable bottle",
             price_band="mid-range",
             target_customer="commuters",
@@ -252,6 +255,7 @@ class LiveTraceStreamingTests(unittest.TestCase):
     def test_stream_replays_trace_and_respects_last_event_id(self):
         analysis = Analysis(
             id="replay-trace-1",
+            owner_id=self.user.id,
             product="Reusable bottle",
             price_band="mid-range",
             target_customer="commuters",

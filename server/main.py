@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from .auth_routes import router as auth_router
 from .db import client, database, ensure_indexes, recover_stale_analyses
 from .routes import AnalysisEventBroker, router as analyses_router
 
@@ -48,6 +49,7 @@ if cors_origins:
         allow_headers=["*"],
     )
 
+app.include_router(auth_router)
 app.include_router(analyses_router)
 
 

@@ -147,6 +147,7 @@ class TraceEvent(Schema):
 
 class Analysis(Schema):
     id: str = Field(default_factory=lambda: str(uuid4()))
+    owner_id: str | None = None
     product: str
     price_band: str
     target_customer: str
@@ -234,3 +235,66 @@ class WhatIfResponse(Schema):
     what_if_price_band: str
     comparison: RegionComparison
     regions: list[WhatIfRegionResult]
+
+
+class UserPublic(Schema):
+    id: str = Field(default_factory=lambda: str(uuid4()))
+    name: str
+    email: str
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+
+
+class UserRecord(UserPublic):
+    password_hash: str
+
+
+def _normalize_email(value: str) -> str:
+    cleaned = value.strip().lower()
+    if (
+        not cleaned
+        or " " in cleaned
+        or "@" not in cleaned
+        or cleaned.startswith("@")
+        or cleaned.endswith("@")
+    ):
+        raise ValueError("Please enter a valid email address")
+    local, domain = cleaned.split("@", 1)
+    if not local or "." not in domain or domain.startswith(".") or domain.endswith("."):
+        raise ValueError("Please enter a valid email address")
+    return cleaned
+
+
+class RegisterRequest(Schema):
+    name: str = Field(min_length=1, max_length=100)
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Name must not be blank")
+        return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, value: str) -> str:
+        return _normalize_email(value)
+
+
+class LoginRequest(Schema):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, value: str) -> str:
+        return _normalize_email(value)
+
+
+class AuthResponse(Schema):
+    token: str
+    user: UserPublic

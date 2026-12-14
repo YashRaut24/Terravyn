@@ -1,8 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { checkHealth, getAnalysis, listAnalyses } from "./api/client";
+import {
+  checkHealth,
+  clearAuthToken,
+  getAuthToken,
+  getCurrentUser,
+  listAnalyses,
+  logoutUser,
+  setUnauthorizedHandler,
+  getAnalysis,
+} from "./api/client";
 import { AnalysisForm } from "./components/AnalysisForm";
 import { ApprovalPanel } from "./components/ApprovalPanel";
+import { AuthForm } from "./components/AuthForm";
 import { HistoryPage } from "./components/HistoryPage";
 import { LiveTraceView } from "./components/LiveTraceView";
 import { ReportView } from "./components/ReportView";
@@ -12,21 +22,22 @@ import { getErrorMessage } from "./utils/errors";
 
 export function App() {
   const [connection, setConnection] = useState("checking");
+  const [user, setUser] = useState(null);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [sessionNotice, setSessionNotice] = useState(null);
+  const [signingOut, setSigningOut] = useState(false);
   const [analyses, setAnalyses] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [page, setPage] = useState("workspace");
-  const [initialLoading, setInitialLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(false);
   const [initialError, setInitialError] = useState(null);
   const [loadingSelection, setLoadingSelection] = useState(false);
   const [selectionError, setSelectionError] = useState(null);
 
-  const loadInitialState = useCallback(async () => {
+  const loadUserAnalyses = useCallback(async () => {
     setInitialLoading(true);
     setInitialError(null);
-    setConnection("checking");
     try {
-      await checkHealth();
-      setConnection("connected");
       const recent = await listAnalyses({ limit: 50 });
       setAnalyses(recent);
       setSelectedId((prev) =>
@@ -35,18 +46,96 @@ export function App() {
           : recent[0]?.id ?? null
       );
     } catch (err) {
-      setConnection("disconnected");
-      setInitialError(
-        getErrorMessage(err, "Unable to connect to the Terravyn API.")
-      );
+      if (err?.response?.status !== 401) {
+        setInitialError(
+          getErrorMessage(err, "Unable to load your saved analyses.")
+        );
+      }
     } finally {
       setInitialLoading(false);
     }
   }, []);
 
+  const loadInitialState = useCallback(async () => {
+    setAuthChecking(true);
+    setInitialError(null);
+    setConnection("checking");
+    try {
+      await checkHealth();
+      setConnection("connected");
+
+      if (!getAuthToken()) {
+        setUser(null);
+        setAnalyses([]);
+        setSelectedId(null);
+        return;
+      }
+
+      const me = await getCurrentUser();
+      setUser(me);
+      setSessionNotice(null);
+      await loadUserAnalyses();
+    } catch (err) {
+      if (err?.response?.status === 401) {
+        clearAuthToken();
+        setUser(null);
+        setAnalyses([]);
+        setSelectedId(null);
+      } else {
+        setConnection("disconnected");
+        setInitialError(
+          getErrorMessage(err, "Unable to connect to the Terravyn API.")
+        );
+      }
+    } finally {
+      setAuthChecking(false);
+    }
+  }, [loadUserAnalyses]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setUser(null);
+      setAnalyses([]);
+      setSelectedId(null);
+      setPage("workspace");
+      setSelectionError(null);
+      setSessionNotice("Your session expired or was revoked. Please sign in.");
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
   useEffect(() => {
     void loadInitialState();
   }, [loadInitialState]);
+
+  const handleAuthenticated = useCallback(
+    async (authData) => {
+      setUser(authData.user);
+      setSessionNotice(null);
+      setInitialError(null);
+      setSelectionError(null);
+      setConnection("connected");
+      setPage("workspace");
+      await loadUserAnalyses();
+    },
+    [loadUserAnalyses]
+  );
+
+  const handleLogout = useCallback(async () => {
+    setSigningOut(true);
+    try {
+      await logoutUser();
+    } finally {
+      setUser(null);
+      setAnalyses([]);
+      setSelectedId(null);
+      setPage("workspace");
+      setInitialError(null);
+      setSelectionError(null);
+      setSessionNotice(null);
+      setSigningOut(false);
+    }
+  }, []);
 
   const handleCreated = useCallback((analysis) => {
     setAnalyses((prev) => [
@@ -136,22 +225,40 @@ export function App() {
         </div>
 
         <div className="header-right">
-          <nav className="app-nav" aria-label="Main navigation">
-            <button
-              type="button"
-              className={`nav-tab ${page === "workspace" ? "nav-tab--active" : ""}`}
-              onClick={() => setPage("workspace")}
-            >
-              Workspace
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${page === "history" ? "nav-tab--active" : ""}`}
-              onClick={() => setPage("history")}
-            >
-              History ({analyses.length})
-            </button>
-          </nav>
+          {user && (
+            <nav className="app-nav" aria-label="Main navigation">
+              <button
+                type="button"
+                className={`nav-tab ${page === "workspace" ? "nav-tab--active" : ""}`}
+                onClick={() => setPage("workspace")}
+              >
+                Workspace
+              </button>
+              <button
+                type="button"
+                className={`nav-tab ${page === "history" ? "nav-tab--active" : ""}`}
+                onClick={() => setPage("history")}
+              >
+                History ({analyses.length})
+              </button>
+            </nav>
+          )}
+
+          {user && (
+            <div className="header-user">
+              <span className="user-badge" title={user.email}>
+                {user.name}
+              </span>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => void handleLogout()}
+                disabled={signingOut}
+              >
+                {signingOut ? "Signing out..." : "Sign Out"}
+              </button>
+            </div>
+          )}
 
           <span className={pillClass}>
             {connection === "connected"
@@ -170,14 +277,28 @@ export function App() {
             type="button"
             className="btn-secondary btn-sm"
             onClick={() => void loadInitialState()}
-            disabled={initialLoading}
+            disabled={authChecking || initialLoading}
           >
-            {initialLoading ? "Retrying..." : "Retry Connection"}
+            {authChecking || initialLoading ? "Retrying..." : "Retry Connection"}
           </button>
         </div>
       )}
 
-      {page === "history" ? (
+      {!user ? (
+        authChecking ? (
+          <section className="card">
+            <div className="state-banner state-banner--loading" role="status">
+              <span className="spinner" aria-hidden="true" />
+              <span>Checking authentication session...</span>
+            </div>
+          </section>
+        ) : (
+          <AuthForm
+            onAuthenticated={handleAuthenticated}
+            notice={sessionNotice}
+          />
+        )
+      ) : page === "history" ? (
         <HistoryPage
           analyses={analyses}
           selectedId={selectedId}

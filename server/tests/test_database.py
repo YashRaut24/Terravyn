@@ -19,7 +19,7 @@ from server.db import (
 from server.main import app
 from server.routes import AnalysisEventBroker, execute_analysis
 from server.schemas import AgentState, Analysis, Finding, TraceEvent
-from server.tests.test_analysis_routes import FakeDatabase
+from server.tests.test_analysis_routes import FakeDatabase, create_test_auth
 
 
 def _completion(content: str | None = None) -> SimpleNamespace:
@@ -34,7 +34,9 @@ class DatabasePersistenceTests(unittest.TestCase):
         self.broker = AnalysisEventBroker()
         app.state.database = self.db
         app.state.event_broker = self.broker
+        self.user, headers, _ = create_test_auth(self.db)
         self.client = TestClient(app)
+        self.client.headers.update(headers)
 
     def tearDown(self) -> None:
         app.state.database = None
@@ -230,6 +232,7 @@ class DatabasePersistenceTests(unittest.TestCase):
 
         analysis = Analysis(
             id="exec-db-1",
+            owner_id=self.user.id,
             product="Reusable bottle",
             price_band="mid-range",
             target_customer="commuters",

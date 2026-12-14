@@ -103,8 +103,7 @@ class DeploymentConfigTests(unittest.TestCase):
             "awaiting_approval",
         )
 
-    @patch.dict(os.environ, {"API_AUTH_TOKEN": "prod-secret-token"})
-    def test_api_auth_token_protects_analysis_routes_when_configured(self):
+    def test_session_auth_protects_analysis_routes_while_health_stays_public(self):
         health = self.client.get("/health")
         self.assertEqual(health.status_code, 200)
 
@@ -117,19 +116,24 @@ class DeploymentConfigTests(unittest.TestCase):
         )
         self.assertEqual(wrong_token.status_code, 401)
 
+        registered = self.client.post(
+            "/api/auth/register",
+            json={
+                "name": "Deploy Checker",
+                "email": "deploy@terravyn.dev",
+                "password": "StrongPassword123!",
+            },
+        )
+        self.assertEqual(registered.status_code, 201)
+        token = registered.json()["token"]
+
         bearer_ok = self.client.get(
             "/api/analyses",
-            headers={"Authorization": "Bearer prod-secret-token"},
+            headers={"Authorization": f"Bearer {token}"},
         )
         self.assertEqual(bearer_ok.status_code, 200)
 
-        header_ok = self.client.get(
-            "/api/analyses",
-            headers={"X-API-Key": "prod-secret-token"},
-        )
-        self.assertEqual(header_ok.status_code, 200)
-
-        query_ok = self.client.get("/api/analyses?token=prod-secret-token")
+        query_ok = self.client.get(f"/api/analyses?token={token}")
         self.assertEqual(query_ok.status_code, 200)
 
 

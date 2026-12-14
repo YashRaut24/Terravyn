@@ -15,7 +15,7 @@ from server.schemas import (
     RegionEntryPlan,
     TraceEvent,
 )
-from server.tests.test_analysis_routes import FakeDatabase
+from server.tests.test_analysis_routes import FakeDatabase, create_test_auth
 
 
 def _completion(content: str | None = None) -> SimpleNamespace:
@@ -30,7 +30,9 @@ class ApprovalStepTests(unittest.TestCase):
         self.broker = AnalysisEventBroker()
         app.state.database = self.db
         app.state.event_broker = self.broker
+        self.user, headers, _ = create_test_auth(self.db)
         self.client = TestClient(app)
+        self.client.headers.update(headers)
 
     def tearDown(self) -> None:
         app.state.database = None
@@ -135,6 +137,7 @@ class ApprovalStepTests(unittest.TestCase):
 
         analysis = Analysis(
             id="approve-flow-1",
+            owner_id=self.user.id,
             product="Reusable bottle",
             price_band="mid-range",
             target_customer="commuters",
@@ -170,6 +173,7 @@ class ApprovalStepTests(unittest.TestCase):
     def test_approve_supports_region_override_and_rejects_unknown_region(self):
         analysis = Analysis(
             id="approve-override-1",
+            owner_id=self.user.id,
             product="Reusable bottle",
             price_band="mid-range",
             target_customer="commuters",
@@ -229,6 +233,7 @@ class ApprovalStepTests(unittest.TestCase):
         for status_value in ("pending", "running", "failed", "approved"):
             analysis = Analysis(
                 id=f"status-{status_value}",
+                owner_id=self.user.id,
                 product="Reusable bottle",
                 price_band="mid-range",
                 target_customer="commuters",
@@ -241,6 +246,7 @@ class ApprovalStepTests(unittest.TestCase):
 
         ready = Analysis(
             id="status-awaiting",
+            owner_id=self.user.id,
             product="Reusable bottle",
             price_band="mid-range",
             target_customer="commuters",

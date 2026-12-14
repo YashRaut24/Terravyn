@@ -1,7 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
-import hmac
 import json
 import logging
 import os
@@ -21,10 +20,12 @@ from fastapi.responses import StreamingResponse
 from pymongo.database import Database
 
 from server.agent import run_analysis
+from server.auth import get_current_user
 from server.db import (
     ANALYSES_COLLECTION,
     TRACES_COLLECTION,
     database as default_database,
+    get_database,
     list_analyses_from_db,
     load_analysis,
     load_traces,
@@ -38,6 +39,7 @@ from server.schemas import (
     CreateAnalysisRequest,
     TraceEvent,
     TraceKind,
+    UserPublic,
     WhatIfPriceRequest,
     WhatIfResponse,
 )
@@ -58,38 +60,31 @@ def _parse_max_concurrent() -> int:
 
 _execution_semaphore = threading.BoundedSemaphore(_parse_max_concurrent())
 
-
-def require_api_auth(
-    request: Request,
-    token: str | None = Query(default=None),
-) -> None:
-    """Enforce bearer/API-key auth when API_AUTH_TOKEN is configured."""
-    expected = os.getenv("API_AUTH_TOKEN", "").strip()
-    if not expected:
-        return
-
-    auth_header = request.headers.get("authorization", "")
-    bearer_token = ""
-    if auth_header.lower().startswith("bearer "):
-        bearer_token = auth_header[7:].strip()
-
-    candidate = (
-        bearer_token
-        or request.headers.get("x-api-key", "").strip()
-        or (token.strip() if token else "")
-    )
-    if not candidate or not hmac.compare_digest(candidate, expected):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing or invalid API authentication token",
-        )
-
-
 router = APIRouter(
     prefix="/api/analyses",
     tags=["analyses"],
-    dependencies=[Depends(require_api_auth)],
+    dependencies=[Depends(get_current_user)],
 )
+
+
+def _load_owned_analysis(
+    db: Database,
+    analysis_id: str,
+    current_user: UserPublic,
+) -> Analysis:
+    """Fetch an analysis by ID and verify it belongs to the authenticated user."""
+    analysis = load_analysis(db, analysis_id)
+    if analysis is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Analysis not found",
+        )
+    if analysis.owner_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have access to this analysis",
+        )
+    return analysis
 
 
 class AnalysisEventBroker:
@@ -148,12 +143,6 @@ class AnalysisEventBroker:
         for loop, queue in listeners:
             if not loop.is_closed():
                 loop.call_soon_threadsafe(queue.put_nowait, (event_type, data))
-
-
-def get_database(request: Request) -> Database:
-    """Resolve the active MongoDB database from app state or default client."""
-    db = getattr(request.app.state, "database", None)
-    return db if db is not None else default_database
 
 
 def get_event_broker(request: Request) -> AnalysisEventBroker:
@@ -282,11 +271,13 @@ def execute_analysis(
 def create_analysis(
     payload: CreateAnalysisRequest,
     background_tasks: BackgroundTasks,
+    current_user: UserPublic = Depends(get_current_user),
     db: Database = Depends(get_database),
     broker: AnalysisEventBroker = Depends(get_event_broker),
 ) -> Analysis:
-    """Create a new analysis and schedule its background research run."""
+    """Create a new analysis owned by the current user and schedule research."""
     analysis = Analysis(
+        owner_id=current_user.id,
         product=payload.product,
         price_band=payload.price_band,
         target_customer=payload.target_customer,
@@ -302,25 +293,26 @@ def create_analysis(
 def list_analyses(
     status_filter: AnalysisStatus | None = Query(default=None, alias="status"),
     limit: int = Query(default=50, ge=1, le=200),
+    current_user: UserPublic = Depends(get_current_user),
     db: Database = Depends(get_database),
 ) -> list[Analysis]:
-    """List stored analyses ordered by newest first."""
-    return list_analyses_from_db(db, status_filter=status_filter, limit=limit)
+    """List stored analyses owned by the current user, ordered newest first."""
+    return list_analyses_from_db(
+        db,
+        status_filter=status_filter,
+        limit=limit,
+        owner_id=current_user.id,
+    )
 
 
 @router.get("/{analysis_id}", response_model=Analysis)
 def get_analysis(
     analysis_id: str,
+    current_user: UserPublic = Depends(get_current_user),
     db: Database = Depends(get_database),
 ) -> Analysis:
-    """Fetch a single analysis by ID."""
-    analysis = load_analysis(db, analysis_id)
-    if analysis is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Analysis not found",
-        )
-    return analysis
+    """Fetch a single analysis owned by the current user."""
+    return _load_owned_analysis(db, analysis_id, current_user)
 
 
 @router.get("/{analysis_id}/traces", response_model=list[TraceEvent])
@@ -328,15 +320,11 @@ def get_analysis_traces(
     analysis_id: str,
     kind: TraceKind | None = Query(default=None),
     after_seq: int = Query(default=0, ge=0),
+    current_user: UserPublic = Depends(get_current_user),
     db: Database = Depends(get_database),
 ) -> list[TraceEvent]:
-    """Fetch persisted trace events for an analysis from MongoDB."""
-    analysis = load_analysis(db, analysis_id)
-    if analysis is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Analysis not found",
-        )
+    """Fetch persisted trace events for an owned analysis from MongoDB."""
+    _load_owned_analysis(db, analysis_id, current_user)
     return load_traces(db, analysis_id, kind=kind, after_seq=after_seq)
 
 
@@ -345,16 +333,12 @@ async def stream_analysis(
     analysis_id: str,
     request: Request,
     after_seq: int = Query(default=0, ge=0),
+    current_user: UserPublic = Depends(get_current_user),
     db: Database = Depends(get_database),
     broker: AnalysisEventBroker = Depends(get_event_broker),
 ) -> StreamingResponse:
     """Stream live status and trace events (plan, action, observation, decision) over SSE."""
-    initial = load_analysis(db, analysis_id)
-    if initial is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Analysis not found",
-        )
+    _load_owned_analysis(db, analysis_id, current_user)
 
     start_after_seq = _parse_last_event_seq(request, after_seq)
 
@@ -511,16 +495,12 @@ def apply_approval(
 def approve_analysis(
     analysis_id: str,
     payload: ApproveAnalysisRequest | None = Body(default=None),
+    current_user: UserPublic = Depends(get_current_user),
     db: Database = Depends(get_database),
     broker: AnalysisEventBroker = Depends(get_event_broker),
 ) -> Analysis:
-    """Approve a completed analysis that is awaiting human approval."""
-    analysis = load_analysis(db, analysis_id)
-    if analysis is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Analysis not found",
-        )
+    """Approve an owned analysis that is awaiting human approval."""
+    analysis = _load_owned_analysis(db, analysis_id, current_user)
 
     try:
         approval_event = apply_approval(
@@ -562,15 +542,11 @@ def approve_analysis(
 def what_if_pricing(
     analysis_id: str,
     payload: WhatIfPriceRequest,
+    current_user: UserPublic = Depends(get_current_user),
     db: Database = Depends(get_database),
 ) -> WhatIfResponse:
-    """Re-score a researched analysis under an alternate price band without saving changes."""
-    analysis = load_analysis(db, analysis_id)
-    if analysis is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Analysis not found",
-        )
+    """Re-score an owned analysis under an alternate price band without saving changes."""
+    analysis = _load_owned_analysis(db, analysis_id, current_user)
     if analysis.status in {"pending", "running"} or not analysis.agent_states:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
