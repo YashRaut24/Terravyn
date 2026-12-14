@@ -176,6 +176,7 @@ def recover_stale_analyses(db: Database) -> int:
     stale = list_analyses_from_db(db, status_filter="running", limit=200)
     for analysis in stale:
         analysis.status = "failed"
+        analysis.error_code = "SERVER_RESTARTED"
         analysis.error = (
             "Analysis interrupted by a server restart; please start a new run."
         )

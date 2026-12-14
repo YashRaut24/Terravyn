@@ -166,7 +166,10 @@ export function LiveTraceView({ analysis, onAnalysisUpdate }) {
         try {
           const payload = JSON.parse(event.data);
           if (payload.error) {
-            setStreamError(payload.error);
+            const displayError = payload.error_code
+              ? `[${payload.error_code}] ${payload.error}`
+              : payload.error;
+            setStreamError(displayError);
             setStreamState("error");
             finished = true;
             source.close();

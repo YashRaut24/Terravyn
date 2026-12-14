@@ -330,7 +330,11 @@ export function App() {
                   aria-label="Analysis failure"
                 >
                   <div className="approval-header">
-                    <span className="badge badge--failed">failed</span>
+                    <span className="badge badge--failed">
+                      {selectedAnalysis.error_code
+                        ? `failed · ${selectedAnalysis.error_code}`
+                        : "failed"}
+                    </span>
                     <h2>Analysis Failed</h2>
                     <p className="muted-text">
                       {selectedAnalysis.error ||

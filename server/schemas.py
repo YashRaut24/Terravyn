@@ -160,6 +160,7 @@ class Analysis(Schema):
     report: MarketEntryPlan | None = None
     trace: list[TraceEvent] = Field(default_factory=list)
     error: str | None = None
+    error_code: str | None = None
     approval_note: str | None = None
     approved_region: str | None = None
     approved_at: datetime | None = None

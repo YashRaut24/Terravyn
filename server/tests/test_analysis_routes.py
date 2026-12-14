@@ -206,8 +206,11 @@ class AnalysisRoutesTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
 
-    @patch("server.routes.run_analysis", side_effect=RuntimeError("Groq unavailable"))
-    def test_execute_analysis_marks_failed_on_exception(self, _run_analysis_mock):
+    @patch(
+        "server.routes.run_analysis",
+        side_effect=RuntimeError("mongodb+srv://dbuser:supersecret@cluster.example/terravyn"),
+    )
+    def test_execute_analysis_sanitizes_internal_errors_and_sse_frames(self, _run_analysis_mock):
         analysis = Analysis(
             owner_id=self.user.id,
             product="Reusable bottle",
@@ -217,12 +220,64 @@ class AnalysisRoutesTests(unittest.TestCase):
         )
         save_analysis(self.db, analysis)
 
-        execute_analysis(analysis.id, self.db, self.broker)
+        received_events: list[tuple[str, dict[str, object]]] = []
+        original_publish = self.broker.publish
+
+        def spy_publish(analysis_id: str, event_type: str, data: dict[str, object]) -> None:
+            received_events.append((event_type, data))
+            original_publish(analysis_id, event_type, data)
+
+        with patch.object(self.broker, "publish", side_effect=spy_publish):
+            execute_analysis(analysis.id, self.db, self.broker)
 
         fetched = self.client.get(f"/api/analyses/{analysis.id}")
         self.assertEqual(fetched.status_code, 200)
-        self.assertEqual(fetched.json()["status"], "failed")
-        self.assertEqual(fetched.json()["error"], "Groq unavailable")
+        body = fetched.json()
+        self.assertEqual(body["status"], "failed")
+        self.assertEqual(body["error_code"], "ANALYSIS_FAILED")
+        self.assertNotIn("supersecret", body["error"])
+        self.assertNotIn("mongodb+srv", body["error"])
+        self.assertEqual(
+            body["error"],
+            "An internal error stopped the analysis. Please try again later.",
+        )
+
+        error_frames = [data for event_type, data in received_events if event_type == "error"]
+        self.assertEqual(len(error_frames), 1)
+        self.assertEqual(error_frames[0]["error_code"], "ANALYSIS_FAILED")
+        self.assertEqual(error_frames[0]["error"], body["error"])
+        self.assertNotIn("supersecret", error_frames[0]["error"])
+
+    def test_execute_analysis_maps_timeouts_config_and_processing_errors_safely(self):
+        cases = [
+            (TimeoutError("Read timed out at 10.0.0.42:8080"), "UPSTREAM_TIMEOUT"),
+            (ConnectionError("Failed to connect to internal-service.local"), "UPSTREAM_SERVICE_ERROR"),
+            (ValueError("Invalid JSON at /srv/app/agent.py line 91"), "PROCESSING_ERROR"),
+            (
+                RuntimeError("GROQ_API_KEY is missing from the repository-root .env file"),
+                "CONFIGURATION_ERROR",
+            ),
+        ]
+        for index, (exc, expected_code) in enumerate(cases):
+            analysis = Analysis(
+                id=f"sanitize-case-{index}",
+                owner_id=self.user.id,
+                product="Reusable bottle",
+                price_band="mid-range",
+                target_customer="commuters",
+                regions=["North America"],
+            )
+            save_analysis(self.db, analysis)
+            with patch("server.routes.run_analysis", side_effect=exc):
+                execute_analysis(analysis.id, self.db, self.broker)
+
+            fetched = self.client.get(f"/api/analyses/{analysis.id}").json()
+            self.assertEqual(fetched["status"], "failed")
+            self.assertEqual(fetched["error_code"], expected_code)
+            self.assertNotIn("10.0.0.42", fetched["error"])
+            self.assertNotIn("internal-service.local", fetched["error"])
+            self.assertNotIn("/srv/app/agent.py", fetched["error"])
+            self.assertNotIn("GROQ_API_KEY", fetched["error"])
 
     def test_list_and_get_analyses_order_filter_and_404(self):
         now = datetime.now(timezone.utc)
