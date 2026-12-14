@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .auth_routes import router as auth_router
 from .db import client, database, ensure_indexes, recover_stale_analyses
+from .rate_limit import SlidingWindowRateLimiter
 from .routes import AnalysisEventBroker, router as analyses_router
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -31,6 +32,7 @@ async def lifespan(app: FastAPI):
     recover_stale_analyses(database)
     app.state.database = database
     app.state.event_broker = AnalysisEventBroker()
+    app.state.rate_limiter = SlidingWindowRateLimiter()
     try:
         yield
     finally:

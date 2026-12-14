@@ -57,6 +57,7 @@ class WhatIfPricingTests(unittest.TestCase):
     def tearDown(self) -> None:
         app.state.database = None
         app.state.event_broker = None
+        app.state.rate_limiter = None
 
     def _build_researched_analysis(self) -> Analysis:
         na_finding = Finding(

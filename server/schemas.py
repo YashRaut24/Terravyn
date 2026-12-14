@@ -10,6 +10,7 @@ TraceKind = Literal["plan", "action", "observation", "decision"]
 AnalysisStatus = Literal[
     "pending", "running", "awaiting_approval", "approved", "failed"
 ]
+MAX_REGIONS_PER_ANALYSIS = 5
 
 
 class Schema(BaseModel):
@@ -168,10 +169,10 @@ class Analysis(Schema):
 
 
 class CreateAnalysisRequest(Schema):
-    product: str = Field(min_length=1)
-    price_band: str = Field(min_length=1)
-    target_customer: str = Field(min_length=1)
-    regions: list[str] = Field(min_length=1)
+    product: str = Field(min_length=1, max_length=200)
+    price_band: str = Field(min_length=1, max_length=80)
+    target_customer: str = Field(min_length=1, max_length=200)
+    regions: list[str] = Field(min_length=1, max_length=MAX_REGIONS_PER_ANALYSIS)
 
     @field_validator("product", "price_band", "target_customer")
     @classmethod
@@ -190,6 +191,8 @@ class CreateAnalysisRequest(Schema):
             cleaned = region.strip()
             if not cleaned:
                 raise ValueError("Region names must not be blank")
+            if len(cleaned) > 80:
+                raise ValueError("Region names must be 80 characters or fewer")
             if cleaned in seen:
                 raise ValueError(f"Duplicate region: {cleaned!r}")
             seen.add(cleaned)

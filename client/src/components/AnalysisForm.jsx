@@ -11,6 +11,7 @@ const SUGGESTED_REGIONS = [
 ];
 
 const SUGGESTED_PRICE_BANDS = ["budget", "mid-range", "premium", "enterprise"];
+const MAX_REGIONS = 5;
 
 export function AnalysisForm({ onCreated }) {
   const [product, setProduct] = useState("");
@@ -23,18 +24,31 @@ export function AnalysisForm({ onCreated }) {
 
   function toggleRegion(region) {
     setError(null);
-    setRegions((prev) =>
-      prev.includes(region)
-        ? prev.filter((item) => item !== region)
-        : [...prev, region]
-    );
+    setRegions((prev) => {
+      if (prev.includes(region)) {
+        return prev.filter((item) => item !== region);
+      }
+      if (prev.length >= MAX_REGIONS) {
+        setError(`You can compare up to ${MAX_REGIONS} regions per analysis.`);
+        return prev;
+      }
+      return [...prev, region];
+    });
   }
 
   function addCustomRegion() {
     const trimmed = customRegion.trim();
     if (!trimmed) return;
     setError(null);
-    setRegions((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+    if (regions.includes(trimmed)) {
+      setCustomRegion("");
+      return;
+    }
+    if (regions.length >= MAX_REGIONS) {
+      setError(`You can compare up to ${MAX_REGIONS} regions per analysis.`);
+      return;
+    }
+    setRegions((prev) => [...prev, trimmed]);
     setCustomRegion("");
   }
 
@@ -72,6 +86,10 @@ export function AnalysisForm({ onCreated }) {
     }
     if (finalRegions.length === 0) {
       setError("Please select or add at least one target region.");
+      return;
+    }
+    if (finalRegions.length > MAX_REGIONS) {
+      setError(`Please select at most ${MAX_REGIONS} target regions per analysis.`);
       return;
     }
 
@@ -226,7 +244,8 @@ export function AnalysisForm({ onCreated }) {
 
       <div className="form-actions">
         <span className="muted-text">
-          {regions.length} {regions.length === 1 ? "region" : "regions"} selected
+          {regions.length} / {MAX_REGIONS}{" "}
+          {regions.length === 1 ? "region" : "regions"} selected
         </span>
         <button type="submit" className="btn-primary" disabled={submitting}>
           {submitting ? "Starting Analysis..." : "Start Analysis"}

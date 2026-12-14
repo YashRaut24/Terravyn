@@ -32,6 +32,10 @@ from server.db import (
     save_analysis,
     save_trace_event,
 )
+from server.rate_limit import (
+    enforce_create_rate_limit,
+    enforce_what_if_rate_limit,
+)
 from server.schemas import (
     Analysis,
     AnalysisStatus,
@@ -267,7 +271,12 @@ def execute_analysis(
             )
 
 
-@router.post("", response_model=Analysis, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=Analysis,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_create_rate_limit)],
+)
 def create_analysis(
     payload: CreateAnalysisRequest,
     background_tasks: BackgroundTasks,
@@ -538,7 +547,11 @@ def approve_analysis(
     return analysis
 
 
-@router.post("/{analysis_id}/what-if", response_model=WhatIfResponse)
+@router.post(
+    "/{analysis_id}/what-if",
+    response_model=WhatIfResponse,
+    dependencies=[Depends(enforce_what_if_rate_limit)],
+)
 def what_if_pricing(
     analysis_id: str,
     payload: WhatIfPriceRequest,

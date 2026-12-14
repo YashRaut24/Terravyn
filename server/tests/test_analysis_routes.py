@@ -161,6 +161,7 @@ class AnalysisRoutesTests(unittest.TestCase):
     def tearDown(self) -> None:
         app.state.database = None
         app.state.event_broker = None
+        app.state.rate_limiter = None
 
     @patch("server.routes.run_analysis")
     def test_create_analysis_persists_and_runs_background_task(self, run_analysis_mock):
