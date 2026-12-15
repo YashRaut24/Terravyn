@@ -154,6 +154,7 @@ class Analysis(Schema):
     target_customer: str
     regions: list[str] = Field(min_length=1)
     status: AnalysisStatus = "pending"
+    plan: ResearchPlan | None = None
     agent_states: dict[str, AgentState] = Field(default_factory=dict)
     region_scores: dict[str, RegionScore] = Field(default_factory=dict)
     comparison: RegionComparison | None = None

@@ -8,8 +8,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .auth_routes import router as auth_router
 from .db import client, database, ensure_indexes, recover_stale_analyses
+from .queue import AnalysisQueueWorker, get_worker_mode
 from .rate_limit import SlidingWindowRateLimiter
-from .routes import AnalysisEventBroker, router as analyses_router
+from .routes import AnalysisEventBroker, execute_analysis, router as analyses_router
+from .web_tools import set_shared_search_cache_db
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT_DIR / ".env")
@@ -30,12 +32,44 @@ async def lifespan(app: FastAPI):
     client.admin.command("ping")
     ensure_indexes(database)
     recover_stale_analyses(database)
+    broker = AnalysisEventBroker(db=database)
     app.state.database = database
-    app.state.event_broker = AnalysisEventBroker()
+    app.state.event_broker = broker
     app.state.rate_limiter = SlidingWindowRateLimiter()
+    set_shared_search_cache_db(database)
+
+    worker: AnalysisQueueWorker | None = None
+    if get_worker_mode() == "embedded":
+        def run_job(analysis_id: str) -> str:
+            result = execute_analysis(analysis_id, database, broker)
+            return result.status if result is not None else "failed"
+
+        def notify_max_attempts(analysis_id: str) -> None:
+            broker.publish(
+                analysis_id,
+                "error",
+                {
+                    "id": analysis_id,
+                    "status": "failed",
+                    "error_code": "MAX_ATTEMPTS_EXCEEDED",
+                    "error": "Analysis interrupted too many times and could not be resumed.",
+                },
+                db=database,
+            )
+
+        worker = AnalysisQueueWorker(
+            database,
+            run_job,
+            on_max_attempts_exceeded=notify_max_attempts,
+        )
+        worker.start()
+
     try:
         yield
     finally:
+        if worker is not None:
+            worker.stop()
+        set_shared_search_cache_db(None)
         client.close()
 
 

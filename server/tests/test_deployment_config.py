@@ -6,7 +6,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
 
-from server.db import load_analysis, recover_stale_analyses, save_analysis
+from server.db import (
+    ANALYSIS_JOBS_COLLECTION,
+    load_analysis,
+    recover_stale_analyses,
+    save_analysis,
+)
 from server.main import app, parse_cors_origins
 from server.routes import AnalysisEventBroker, router as analyses_router
 from server.schemas import Analysis
@@ -61,9 +66,19 @@ class DeploymentConfigTests(unittest.TestCase):
             "https://terravyn.vercel.app",
         )
 
-    def test_recover_stale_analyses_only_fails_running_records(self):
-        running = Analysis(
+    def test_recover_stale_analyses_requeues_running_records_and_fails_after_max_attempts(
+        self,
+    ):
+        running_resumable = Analysis(
             id="stale-running",
+            product="Bottle",
+            price_band="mid-range",
+            target_customer="commuters",
+            regions=["North America"],
+            status="running",
+        )
+        running_exhausted = Analysis(
+            id="stale-exhausted",
             product="Bottle",
             price_band="mid-range",
             target_customer="commuters",
@@ -86,18 +101,41 @@ class DeploymentConfigTests(unittest.TestCase):
             regions=["North America"],
             status="awaiting_approval",
         )
-        for item in (running, pending, awaiting):
+        for item in (running_resumable, running_exhausted, pending, awaiting):
             save_analysis(self.db, item)
 
-        recovered_count = recover_stale_analyses(self.db)
-
-        self.assertEqual(recovered_count, 1)
-        self.assertEqual(load_analysis(self.db, "stale-running").status, "failed")
-        self.assertIn(
-            "server restart",
-            load_analysis(self.db, "stale-running").error,
+        self.db[ANALYSIS_JOBS_COLLECTION].replace_one(
+            {"analysis_id": "stale-exhausted"},
+            {
+                "analysis_id": "stale-exhausted",
+                "status": "running",
+                "attempt": 3,
+                "max_attempts": 3,
+            },
+            upsert=True,
         )
-        self.assertEqual(load_analysis(self.db, "still-pending").status, "pending")
+
+        recovered_count = recover_stale_analyses(self.db, max_attempts=3)
+
+        self.assertEqual(recovered_count, 3)
+        resumed = load_analysis(self.db, "stale-running")
+        self.assertEqual(resumed.status, "pending")
+        self.assertIsNone(resumed.error)
+        resumed_job = self.db[ANALYSIS_JOBS_COLLECTION].find_one(
+            {"analysis_id": "stale-running"}
+        )
+        self.assertIsNotNone(resumed_job)
+        self.assertEqual(resumed_job["status"], "queued")
+
+        exhausted = load_analysis(self.db, "stale-exhausted")
+        self.assertEqual(exhausted.status, "failed")
+        self.assertEqual(exhausted.error_code, "MAX_ATTEMPTS_EXCEEDED")
+
+        pending_job = self.db[ANALYSIS_JOBS_COLLECTION].find_one(
+            {"analysis_id": "still-pending"}
+        )
+        self.assertIsNotNone(pending_job)
+        self.assertEqual(pending_job["status"], "queued")
         self.assertEqual(
             load_analysis(self.db, "ready-awaiting").status,
             "awaiting_approval",

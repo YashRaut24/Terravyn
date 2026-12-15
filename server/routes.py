@@ -28,16 +28,27 @@ from server.db import (
     TRACES_COLLECTION,
     database as default_database,
     get_database,
+    get_latest_stream_seq,
     list_analyses_from_db,
     load_analysis,
+    load_stream_events,
     load_traces,
     save_analysis,
+    save_stream_event,
     save_trace_event,
+)
+from server.queue import (
+    claim_specific_analysis_job,
+    enqueue_analysis_job,
+    get_worker_mode,
+    make_worker_id,
+    process_claimed_job,
 )
 from server.rate_limit import (
     enforce_create_rate_limit,
     enforce_what_if_rate_limit,
 )
+from server.web_tools import search_cache_context
 from server.schemas import (
     Analysis,
     AnalysisStatus,
@@ -94,16 +105,17 @@ def _load_owned_analysis(
 
 
 class AnalysisEventBroker:
-    """Thread-safe pub/sub broker for streaming analysis progress over SSE."""
+    """Thread-safe pub/sub broker for in-process SSE wakeup and cross-worker event logs."""
 
-    def __init__(self) -> None:
+    def __init__(self, db: Database | None = None) -> None:
+        self._db = db
         self._lock = threading.Lock()
         self._subscribers: dict[
             str,
             list[
                 tuple[
                     asyncio.AbstractEventLoop,
-                    asyncio.Queue[tuple[str, dict[str, object]]],
+                    asyncio.Queue[tuple[str, dict[str, object], int | None]],
                 ]
             ],
         ] = {}
@@ -112,8 +124,8 @@ class AnalysisEventBroker:
         self,
         analysis_id: str,
         loop: asyncio.AbstractEventLoop,
-    ) -> asyncio.Queue[tuple[str, dict[str, object]]]:
-        queue: asyncio.Queue[tuple[str, dict[str, object]]] = asyncio.Queue()
+    ) -> asyncio.Queue[tuple[str, dict[str, object], int | None]]:
+        queue: asyncio.Queue[tuple[str, dict[str, object], int | None]] = asyncio.Queue()
         with self._lock:
             self._subscribers.setdefault(analysis_id, []).append((loop, queue))
         return queue
@@ -121,7 +133,7 @@ class AnalysisEventBroker:
     def unsubscribe(
         self,
         analysis_id: str,
-        queue: asyncio.Queue[tuple[str, dict[str, object]]],
+        queue: asyncio.Queue[tuple[str, dict[str, object], int | None]],
     ) -> None:
         with self._lock:
             listeners = self._subscribers.get(analysis_id)
@@ -142,20 +154,30 @@ class AnalysisEventBroker:
         analysis_id: str,
         event_type: str,
         data: dict[str, object],
+        db: Database | None = None,
     ) -> None:
+        target_db = db if db is not None else self._db
+        event_seq: int | None = None
+        if target_db is not None:
+            event_seq = save_stream_event(target_db, analysis_id, event_type, data)
+
         with self._lock:
             listeners = list(self._subscribers.get(analysis_id, ()))
 
         for loop, queue in listeners:
             if not loop.is_closed():
-                loop.call_soon_threadsafe(queue.put_nowait, (event_type, data))
+                loop.call_soon_threadsafe(
+                    queue.put_nowait,
+                    (event_type, data, event_seq),
+                )
 
 
 def get_event_broker(request: Request) -> AnalysisEventBroker:
     """Resolve or lazily initialize the SSE event broker on app state."""
     broker = getattr(request.app.state, "event_broker", None)
     if broker is None:
-        broker = AnalysisEventBroker()
+        db = getattr(request.app.state, "database", None)
+        broker = AnalysisEventBroker(db=db)
         request.app.state.event_broker = broker
     return broker
 
@@ -260,12 +282,12 @@ def execute_analysis(
     analysis_id: str,
     db: Database,
     broker: AnalysisEventBroker,
-) -> None:
-    """Run an analysis in the background while persisting and publishing progress."""
+) -> Analysis | None:
+    """Run or resume an analysis while persisting checkpoints and publishing progress."""
     with _execution_semaphore:
         analysis = load_analysis(db, analysis_id)
         if analysis is None:
-            return
+            return None
 
         analysis.status = "running"
         analysis.error = None
@@ -275,6 +297,7 @@ def execute_analysis(
             analysis_id,
             "status_changed",
             {"id": analysis.id, "status": analysis.status},
+            db=db,
         )
 
         def on_progress(
@@ -299,10 +322,12 @@ def execute_analysis(
                     "status": updated_analysis.status,
                     **payload,
                 },
+                db=db,
             )
 
         try:
-            run_analysis(analysis, on_progress=on_progress)
+            with search_cache_context(db):
+                run_analysis(analysis, on_progress=on_progress)
             save_analysis(db, analysis)
             broker.publish(
                 analysis_id,
@@ -312,6 +337,7 @@ def execute_analysis(
                     "status": analysis.status,
                     "analysis": analysis.model_dump(mode="json"),
                 },
+                db=db,
             )
         except Exception as exc:
             logger.exception("Analysis %s failed", analysis_id)
@@ -329,7 +355,47 @@ def execute_analysis(
                     "error_code": error_code,
                     "error": safe_error,
                 },
+                db=db,
             )
+        return analysis
+
+
+def claim_and_execute_analysis(
+    analysis_id: str,
+    db: Database,
+    broker: AnalysisEventBroker,
+    worker_id: str | None = None,
+) -> None:
+    """Atomically claim a newly enqueued job and run it inside embedded mode."""
+    resolved_worker_id = worker_id or make_worker_id()
+    job = claim_specific_analysis_job(db, analysis_id, resolved_worker_id)
+    if job is None:
+        return
+
+    def run_job(target_id: str) -> str:
+        result = execute_analysis(target_id, db, broker)
+        return result.status if result is not None else "failed"
+
+    def notify_max_attempts(target_id: str) -> None:
+        broker.publish(
+            target_id,
+            "error",
+            {
+                "id": target_id,
+                "status": "failed",
+                "error_code": "MAX_ATTEMPTS_EXCEEDED",
+                "error": "Analysis interrupted too many times and could not be resumed.",
+            },
+            db=db,
+        )
+
+    process_claimed_job(
+        db,
+        job,
+        resolved_worker_id,
+        run_job,
+        on_max_attempts_exceeded=notify_max_attempts,
+    )
 
 
 @router.post(
@@ -345,7 +411,7 @@ def create_analysis(
     db: Database = Depends(get_database),
     broker: AnalysisEventBroker = Depends(get_event_broker),
 ) -> Analysis:
-    """Create a new analysis owned by the current user and schedule research."""
+    """Create a new analysis, persist a durable queue job, and dispatch execution."""
     analysis = Analysis(
         owner_id=current_user.id,
         product=payload.product,
@@ -355,7 +421,9 @@ def create_analysis(
         status="pending",
     )
     save_analysis(db, analysis)
-    background_tasks.add_task(execute_analysis, analysis.id, db, broker)
+    enqueue_analysis_job(db, analysis.id)
+    if get_worker_mode() == "embedded":
+        background_tasks.add_task(claim_and_execute_analysis, analysis.id, db, broker)
     return analysis
 
 
@@ -411,11 +479,20 @@ async def stream_analysis(
     _load_owned_analysis(db, analysis_id, current_user)
 
     start_after_seq = _parse_last_event_seq(request, after_seq)
+    try:
+        poll_interval = max(
+            0.05,
+            float(os.getenv("SSE_POLL_INTERVAL_SECONDS", "0.25").strip()),
+        )
+    except ValueError:
+        poll_interval = 0.25
 
     async def event_generator() -> AsyncIterator[str]:
         loop = asyncio.get_running_loop()
         queue = broker.subscribe(analysis_id, loop)
         last_sent_seq = start_after_seq
+        last_stream_seq = get_latest_stream_seq(db, analysis_id)
+        idle_polls = 0
         try:
             current = load_analysis(db, analysis_id)
             if current is None:
@@ -447,15 +524,48 @@ async def stream_analysis(
                 )
                 return
 
+            def is_terminal_event(name: str, payload: dict[str, object]) -> bool:
+                ev_status = payload.get("status")
+                return bool(
+                    ev_status in TERMINAL_RUN_STATUSES
+                    or name in {"report_completed", "error"}
+                    or payload.get("stage") == "report_completed"
+                )
+
             while True:
                 if await request.is_disconnected():
                     break
                 try:
-                    event_name, data = await asyncio.wait_for(
+                    event_name, data, queued_stream_seq = await asyncio.wait_for(
                         queue.get(),
-                        timeout=1.0,
+                        timeout=poll_interval,
                     )
                 except asyncio.TimeoutError:
+                    emitted_terminal = False
+                    for stream_seq, ev_name, ev_data in load_stream_events(
+                        db,
+                        analysis_id,
+                        after_event_seq=last_stream_seq,
+                    ):
+                        last_stream_seq = stream_seq
+                        seq = ev_data.get("seq")
+                        if isinstance(seq, int):
+                            if seq <= last_sent_seq:
+                                continue
+                            last_sent_seq = seq
+                            yield format_sse(ev_name, ev_data, event_id=seq)
+                        else:
+                            yield format_sse(ev_name, ev_data)
+                        if is_terminal_event(ev_name, ev_data):
+                            yield format_sse(
+                                "done",
+                                {"id": analysis_id, "status": ev_data.get("status")},
+                            )
+                            emitted_terminal = True
+                            break
+                    if emitted_terminal:
+                        break
+
                     refreshed = load_analysis(db, analysis_id)
                     if refreshed is None:
                         break
@@ -481,8 +591,18 @@ async def stream_analysis(
                             {"id": refreshed.id, "status": refreshed.status},
                         )
                         break
-                    yield ": keepalive\n\n"
+
+                    idle_polls += 1
+                    if idle_polls * poll_interval >= 1.0:
+                        idle_polls = 0
+                        yield ": keepalive\n\n"
                     continue
+
+                idle_polls = 0
+                if queued_stream_seq is not None:
+                    if queued_stream_seq <= last_stream_seq:
+                        continue
+                    last_stream_seq = queued_stream_seq
 
                 seq = data.get("seq")
                 if isinstance(seq, int):
@@ -493,15 +613,10 @@ async def stream_analysis(
                 else:
                     yield format_sse(event_name, data)
 
-                event_status = data.get("status")
-                if (
-                    event_status in TERMINAL_RUN_STATUSES
-                    or event_name in {"report_completed", "error"}
-                    or data.get("stage") == "report_completed"
-                ):
+                if is_terminal_event(event_name, data):
                     yield format_sse(
                         "done",
-                        {"id": analysis_id, "status": event_status},
+                        {"id": analysis_id, "status": data.get("status")},
                     )
                     break
         finally:
@@ -600,6 +715,7 @@ def approve_analysis(
         analysis_id,
         "decision",
         _trace_sse_payload(analysis.id, analysis.status, approval_event),
+        db=db,
     )
     broker.publish(
         analysis_id,
@@ -609,6 +725,7 @@ def approve_analysis(
             "status": analysis.status,
             "approved_region": analysis.approved_region,
         },
+        db=db,
     )
     return analysis
 

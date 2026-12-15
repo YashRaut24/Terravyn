@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from pymongo import ReturnDocument
 
 from server.auth import create_session, create_user_account
 from server.main import app
@@ -19,15 +20,29 @@ class FakeCursor:
     def __init__(self, docs: list[dict[str, object]]) -> None:
         self._docs = docs
 
-    def sort(self, field: str, direction: int) -> "FakeCursor":
-        reverse = direction < 0
+    @staticmethod
+    def _sort_key(doc: dict[str, object], field: str) -> tuple[int, object]:
+        val = doc.get(field)
+        if isinstance(val, (int, float)):
+            return (0, float(val))
+        if isinstance(val, datetime):
+            normalized = (
+                val.replace(tzinfo=timezone.utc)
+                if val.tzinfo is None
+                else val.astimezone(timezone.utc)
+            )
+            return (1, normalized.timestamp())
+        return (2, str(val or ""))
+
+    def sort(self, field: str | list[tuple[str, int]], direction: int = 1) -> "FakeCursor":
+        if isinstance(field, list):
+            sort_field, sort_dir = field[0]
+        else:
+            sort_field, sort_dir = field, direction
+        reverse = sort_dir < 0
         self._docs = sorted(
             self._docs,
-            key=lambda doc: (
-                (0, float(val))
-                if isinstance((val := doc.get(field, "")), (int, float))
-                else (1, str(val))
-            ),
+            key=lambda doc: self._sort_key(doc, sort_field),
             reverse=reverse,
         )
         return self
@@ -49,9 +64,50 @@ class FakeCollection:
     def create_index(self, keys: list[tuple[str, int]], **kwargs: object) -> None:
         self.indexes.append((list(keys), dict(kwargs)))
 
+    @classmethod
+    def _match_field(cls, actual: object, expected: object) -> bool:
+        if isinstance(expected, dict):
+            for op, target in expected.items():
+                if op == "$gt":
+                    if actual is None or not (actual > target):
+                        return False
+                elif op == "$gte":
+                    if actual is None or not (actual >= target):
+                        return False
+                elif op == "$lt":
+                    if actual is None or not (actual < target):
+                        return False
+                elif op == "$lte":
+                    if actual is None or not (actual <= target):
+                        return False
+                elif op == "$ne":
+                    if actual == target:
+                        return False
+                elif op == "$in":
+                    if actual not in target:
+                        return False
+                else:
+                    return False
+            return True
+        return actual == expected
+
+    @classmethod
+    def _matches(cls, doc: dict[str, object], query: dict[str, object]) -> bool:
+        for key, value in query.items():
+            if key == "$or":
+                if not any(cls._matches(doc, branch) for branch in value):
+                    return False
+            elif not cls._match_field(doc.get(key), value):
+                return False
+        return True
+
     @staticmethod
-    def _matches(doc: dict[str, object], query: dict[str, object]) -> bool:
-        return all(doc.get(key) == value for key, value in query.items())
+    def _apply_update(doc: dict[str, object], update: dict[str, object]) -> None:
+        for key, val in update.get("$set", {}).items():
+            doc[key] = deepcopy(val)
+        for key, inc in update.get("$inc", {}).items():
+            current = doc.get(key, 0)
+            doc[key] = (current if isinstance(current, (int, float)) else 0) + inc
 
     def replace_one(
         self,
@@ -66,6 +122,67 @@ class FakeCollection:
                     return
             if upsert:
                 self._docs.append(deepcopy(replacement))
+
+    def update_one(
+        self,
+        filter_query: dict[str, object],
+        update: dict[str, object],
+        upsert: bool = False,
+    ) -> SimpleNamespace:
+        with self._lock:
+            for doc in self._docs:
+                if self._matches(doc, filter_query):
+                    self._apply_update(doc, update)
+                    return SimpleNamespace(matched_count=1, modified_count=1)
+            if upsert:
+                new_doc = {
+                    key: deepcopy(val)
+                    for key, val in filter_query.items()
+                    if not key.startswith("$") and not isinstance(val, dict)
+                }
+                self._apply_update(new_doc, update)
+                self._docs.append(new_doc)
+                return SimpleNamespace(matched_count=0, modified_count=0)
+        return SimpleNamespace(matched_count=0, modified_count=0)
+
+    def find_one_and_update(
+        self,
+        filter_query: dict[str, object],
+        update: dict[str, object],
+        *,
+        upsert: bool = False,
+        sort: list[tuple[str, int]] | None = None,
+        return_document: object = ReturnDocument.BEFORE,
+    ) -> dict[str, object] | None:
+        with self._lock:
+            candidates = [
+                (idx, doc)
+                for idx, doc in enumerate(self._docs)
+                if self._matches(doc, filter_query)
+            ]
+            if candidates:
+                if sort:
+                    sort_field, sort_dir = sort[0]
+                    candidates.sort(
+                        key=lambda pair: FakeCursor._sort_key(pair[1], sort_field),
+                        reverse=sort_dir < 0,
+                    )
+                _, target = candidates[0]
+                before = deepcopy(target)
+                self._apply_update(target, update)
+                if return_document == ReturnDocument.AFTER:
+                    return deepcopy(target)
+                return before
+            if not upsert:
+                return None
+            new_doc = {
+                key: deepcopy(val)
+                for key, val in filter_query.items()
+                if not key.startswith("$") and not isinstance(val, dict)
+            }
+            self._apply_update(new_doc, update)
+            self._docs.append(new_doc)
+            return deepcopy(new_doc) if return_document == ReturnDocument.AFTER else None
 
     def insert_one(self, document: dict[str, object]) -> SimpleNamespace:
         with self._lock:
@@ -223,9 +340,14 @@ class AnalysisRoutesTests(unittest.TestCase):
         received_events: list[tuple[str, dict[str, object]]] = []
         original_publish = self.broker.publish
 
-        def spy_publish(analysis_id: str, event_type: str, data: dict[str, object]) -> None:
+        def spy_publish(
+            analysis_id: str,
+            event_type: str,
+            data: dict[str, object],
+            db=None,
+        ) -> None:
             received_events.append((event_type, data))
-            original_publish(analysis_id, event_type, data)
+            original_publish(analysis_id, event_type, data, db=db)
 
         with patch.object(self.broker, "publish", side_effect=spy_publish):
             execute_analysis(analysis.id, self.db, self.broker)

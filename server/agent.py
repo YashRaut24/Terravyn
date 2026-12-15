@@ -165,30 +165,72 @@ def run_analysis(
     router = create_default_router()
     analysis.status = "running"
 
-    plan_response = client.chat.completions.create(
-        model=model,
-        max_completion_tokens=1024,
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": build_planner_prompt(analysis)},
-        ],
-        response_format={"type": "json_object"},
-        reasoning_effort="low",
-        temperature=0,
-    )
-    plan_content = plan_response.choices[0].message.content
-    if not plan_content:
-        raise ValueError("The planner returned an empty response")
+    if analysis.plan is not None:
+        plan = analysis.plan
+        record_trace(
+            "plan",
+            "analysis_resumed",
+            f"Resuming interrupted run across {len(plan.regions)} region(s).",
+            details={"regions": [item.region for item in plan.regions]},
+        )
+    else:
+        plan_response = client.chat.completions.create(
+            model=model,
+            max_completion_tokens=1024,
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": build_planner_prompt(analysis)},
+            ],
+            response_format={"type": "json_object"},
+            reasoning_effort="low",
+            temperature=0,
+        )
+        plan_content = plan_response.choices[0].message.content
+        if not plan_content:
+            raise ValueError("The planner returned an empty response")
 
-    plan = ResearchPlan.model_validate_json(plan_content)
-    planned_regions = [item.region for item in plan.regions]
+        plan = ResearchPlan.model_validate_json(plan_content)
+        planned_regions = [item.region for item in plan.regions]
 
-    if (
-        len(analysis.regions) != len(set(analysis.regions))
-        or len(planned_regions) != len(set(planned_regions))
-        or set(planned_regions) != set(analysis.regions)
-    ):
-        raise ValueError("The planner must return each requested region exactly once")
+        if (
+            len(analysis.regions) != len(set(analysis.regions))
+            or len(planned_regions) != len(set(planned_regions))
+            or set(planned_regions) != set(analysis.regions)
+        ):
+            raise ValueError("The planner must return each requested region exactly once")
+
+        required_topics = {
+            "demand",
+            "competitors",
+            "regulations",
+            "distribution",
+        }
+
+        for region_plan in plan.regions:
+            planned_topics = {question.topic for question in region_plan.questions}
+            if not required_topics.issubset(planned_topics):
+                raise ValueError(
+                    f"The plan for {region_plan.region!r} is missing research topics"
+                )
+
+        analysis.plan = plan
+        record_trace(
+            "plan",
+            "research_plan",
+            (
+                f"Planned {sum(len(rp.questions) for rp in plan.regions)} question(s) "
+                f"across {len(planned_regions)} region(s)."
+            ),
+            details={
+                "regions": [
+                    {
+                        "region": rp.region,
+                        "questions": [q.model_dump() for q in rp.questions],
+                    }
+                    for rp in plan.regions
+                ]
+            },
+        )
 
     required_topics = {
         "demand",
@@ -198,49 +240,75 @@ def run_analysis(
     }
 
     for region_plan in plan.regions:
-        planned_topics = {question.topic for question in region_plan.questions}
-        if not required_topics.issubset(planned_topics):
-            raise ValueError(
-                f"The plan for {region_plan.region!r} is missing research topics"
-            )
-
-    record_trace(
-        "plan",
-        "research_plan",
-        (
-            f"Planned {sum(len(rp.questions) for rp in plan.regions)} question(s) "
-            f"across {len(planned_regions)} region(s)."
-        ),
-        details={
-            "regions": [
-                {
-                    "region": rp.region,
-                    "questions": [q.model_dump() for q in rp.questions],
-                }
-                for rp in plan.regions
-            ]
-        },
-    )
-
-    for region_plan in plan.regions:
         state = analysis.agent_states.get(region_plan.region)
+        if state is not None and state.status in {"completed", "failed"}:
+            if region_plan.region in analysis.region_scores:
+                continue
+            region_score = score_region(
+                analysis,
+                state,
+                client=client,
+                model=model,
+            )
+            analysis.region_scores[region_plan.region] = region_score
+            record_trace(
+                "decision",
+                "region_scored",
+                f"Scored {region_plan.region}: {region_score.overall_score:.2f}/100.",
+                region=region_plan.region,
+                details={
+                    "status": state.status,
+                    "overall_score": region_score.overall_score,
+                    "topic_scores": {
+                        topic: item.score
+                        for topic, item in region_score.topic_scores.items()
+                    },
+                    "cited_finding_ids": list(region_score.cited_finding_ids),
+                },
+            )
+            continue
+
+        resuming_region = state is not None and state.status == "researching"
         if state is None:
             state = AgentState(region=region_plan.region)
             analysis.agent_states[region_plan.region] = state
-        state.status = "researching"
-        state.questions = region_plan.questions
-        state.current_question_index = 0
-        record_trace(
-            "plan",
-            "region_started",
-            f"Starting research for {region_plan.region}.",
-            region=region_plan.region,
-            details={"question_count": len(region_plan.questions)},
-        )
+            state.status = "researching"
+            state.questions = region_plan.questions
+            state.current_question_index = 0
+            start_index = 0
+            record_trace(
+                "plan",
+                "region_started",
+                f"Starting research for {region_plan.region}.",
+                region=region_plan.region,
+                details={"question_count": len(region_plan.questions)},
+            )
+        else:
+            state.status = "researching"
+            state.questions = region_plan.questions
+            start_index = min(
+                state.current_question_index,
+                len(region_plan.questions),
+            )
+            if resuming_region:
+                record_trace(
+                    "plan",
+                    "region_resumed",
+                    f"Resuming research for {region_plan.region} at question {start_index + 1}.",
+                    region=region_plan.region,
+                    details={
+                        "question_index": start_index,
+                        "question_count": len(region_plan.questions),
+                    },
+                )
+
         stop_region = False
         stop_reason: str | None = None
         consecutive_tool_failures = 0
-        for index, question in enumerate(region_plan.questions):
+        for index, question in enumerate(
+            region_plan.questions[start_index:],
+            start=start_index,
+        ):
             if state.tool_calls >= MAX_TOOL_CALLS_PER_REGION:
                 stop_region = True
                 stop_reason = "step limit reached"

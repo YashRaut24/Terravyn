@@ -1,10 +1,11 @@
 from collections.abc import Mapping
+from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import Request
-from pymongo import MongoClient
+from pymongo import MongoClient, ReturnDocument
 from pymongo.database import Database
 
 from server.schemas import Analysis, AnalysisStatus, TraceEvent, TraceKind
@@ -20,6 +21,10 @@ ANALYSES_COLLECTION = "analyses"
 TRACES_COLLECTION = "traces"
 USERS_COLLECTION = "users"
 SESSIONS_COLLECTION = "sessions"
+ANALYSIS_JOBS_COLLECTION = "analysis_jobs"
+ANALYSIS_EVENTS_COLLECTION = "analysis_events"
+ANALYSIS_EVENT_COUNTERS_COLLECTION = "analysis_event_counters"
+SEARCH_CACHE_COLLECTION = "search_cache"
 MONGODB_DB_NAME = os.getenv("MONGODB_DB_NAME", "terravyn").strip() or "terravyn"
 
 client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=5000)
@@ -53,6 +58,19 @@ def ensure_indexes(db: Database) -> None:
     sessions.create_index([("token_hash", 1)], unique=True)
     sessions.create_index([("user_id", 1)])
     sessions.create_index([("expires_at", 1)], expireAfterSeconds=0)
+
+    jobs = db[ANALYSIS_JOBS_COLLECTION]
+    jobs.create_index([("analysis_id", 1)], unique=True)
+    jobs.create_index([("status", 1), ("available_at", 1)])
+    jobs.create_index([("lease_expires_at", 1)])
+
+    events = db[ANALYSIS_EVENTS_COLLECTION]
+    events.create_index([("analysis_id", 1), ("event_seq", 1)], unique=True)
+    events.create_index([("expires_at", 1)], expireAfterSeconds=0)
+
+    cache = db[SEARCH_CACHE_COLLECTION]
+    cache.create_index([("cache_key", 1)], unique=True)
+    cache.create_index([("expires_at", 1)], expireAfterSeconds=0)
 
 
 def _serialize_analysis(analysis: Analysis) -> dict[str, object]:
@@ -171,14 +189,162 @@ def list_analyses_from_db(
     return analyses
 
 
-def recover_stale_analyses(db: Database) -> int:
-    """Mark in-flight running analyses as failed after a server restart."""
+def save_stream_event(
+    db: Database,
+    analysis_id: str,
+    event_type: str,
+    data: Mapping[str, object],
+    ttl_seconds: int = 3600,
+) -> int:
+    """Persist an ordered SSE event frame for cross-worker streaming."""
+    counter = db[ANALYSIS_EVENT_COUNTERS_COLLECTION].find_one_and_update(
+        {"_id": analysis_id},
+        {"$inc": {"seq": 1}},
+        upsert=True,
+        return_document=ReturnDocument.AFTER,
+    )
+    event_seq = int((counter or {}).get("seq", 1))
+    now = datetime.now(timezone.utc)
+    db[ANALYSIS_EVENTS_COLLECTION].replace_one(
+        {"analysis_id": analysis_id, "event_seq": event_seq},
+        {
+            "_id": f"{analysis_id}:{event_seq}",
+            "analysis_id": analysis_id,
+            "event_seq": event_seq,
+            "event_type": event_type,
+            "data": dict(data),
+            "created_at": now,
+            "expires_at": now + timedelta(seconds=max(60, ttl_seconds)),
+        },
+        upsert=True,
+    )
+    return event_seq
+
+
+def load_stream_events(
+    db: Database,
+    analysis_id: str,
+    after_event_seq: int = 0,
+) -> list[tuple[int, str, dict[str, object]]]:
+    """Load persisted SSE events newer than after_event_seq in order."""
+    cursor = (
+        db[ANALYSIS_EVENTS_COLLECTION]
+        .find({"analysis_id": analysis_id, "event_seq": {"$gt": after_event_seq}})
+        .sort("event_seq", 1)
+    )
+    return [
+        (int(doc["event_seq"]), str(doc["event_type"]), dict(doc["data"]))
+        for doc in cursor
+    ]
+
+
+def get_latest_stream_seq(db: Database, analysis_id: str) -> int:
+    """Return the highest persisted stream sequence number for an analysis."""
+    counter = db[ANALYSIS_EVENT_COUNTERS_COLLECTION].find_one({"_id": analysis_id})
+    if counter and isinstance(counter.get("seq"), int):
+        return int(counter["seq"])
+    return 0
+
+
+def recover_stale_analyses(
+    db: Database,
+    max_attempts: int | None = None,
+) -> int:
+    """Re-queue interrupted analyses for checkpointed resume (or fail after max attempts)."""
+    if max_attempts is None:
+        raw = os.getenv("JOB_MAX_ATTEMPTS", "3").strip()
+        try:
+            max_attempts = max(1, int(raw))
+        except ValueError:
+            max_attempts = 3
+
+    now = datetime.now(timezone.utc)
     stale = list_analyses_from_db(db, status_filter="running", limit=200)
+    pending = list_analyses_from_db(db, status_filter="pending", limit=200)
+    handled = 0
+
     for analysis in stale:
-        analysis.status = "failed"
-        analysis.error_code = "SERVER_RESTARTED"
-        analysis.error = (
-            "Analysis interrupted by a server restart; please start a new run."
+        existing_job = db[ANALYSIS_JOBS_COLLECTION].find_one(
+            {"analysis_id": analysis.id}
         )
-        save_analysis(db, analysis, sync_traces=False)
-    return len(stale)
+        attempts = int(existing_job.get("attempt", 1)) if existing_job else 1
+        job_max = (
+            int(existing_job.get("max_attempts", max_attempts))
+            if existing_job
+            else max_attempts
+        )
+        if attempts >= job_max:
+            analysis.status = "failed"
+            analysis.error_code = "MAX_ATTEMPTS_EXCEEDED"
+            analysis.error = (
+                "Analysis interrupted too many times and could not be resumed."
+            )
+            save_analysis(db, analysis, sync_traces=False)
+            db[ANALYSIS_JOBS_COLLECTION].replace_one(
+                {"analysis_id": analysis.id},
+                {
+                    "_id": analysis.id,
+                    "analysis_id": analysis.id,
+                    "status": "failed",
+                    "attempt": attempts,
+                    "max_attempts": job_max,
+                    "worker_id": None,
+                    "lease_expires_at": None,
+                    "available_at": now,
+                    "created_at": existing_job.get("created_at", now)
+                    if existing_job
+                    else now,
+                    "updated_at": now,
+                },
+                upsert=True,
+            )
+        else:
+            analysis.status = "pending"
+            analysis.error = None
+            analysis.error_code = None
+            save_analysis(db, analysis, sync_traces=False)
+            db[ANALYSIS_JOBS_COLLECTION].replace_one(
+                {"analysis_id": analysis.id},
+                {
+                    "_id": analysis.id,
+                    "analysis_id": analysis.id,
+                    "status": "queued",
+                    "attempt": attempts,
+                    "max_attempts": job_max,
+                    "worker_id": None,
+                    "lease_expires_at": None,
+                    "available_at": now,
+                    "created_at": existing_job.get("created_at", now)
+                    if existing_job
+                    else now,
+                    "updated_at": now,
+                },
+                upsert=True,
+            )
+        handled += 1
+
+    # Ensure any pending analysis left without an active job gets queued too.
+    for analysis in pending:
+        existing_job = db[ANALYSIS_JOBS_COLLECTION].find_one(
+            {"analysis_id": analysis.id}
+        )
+        if existing_job is None:
+            db[ANALYSIS_JOBS_COLLECTION].replace_one(
+                {"analysis_id": analysis.id},
+                {
+                    "_id": analysis.id,
+                    "analysis_id": analysis.id,
+                    "status": "queued",
+                    "attempt": 0,
+                    "max_attempts": max_attempts,
+                    "worker_id": None,
+                    "lease_expires_at": None,
+                    "available_at": now,
+                    "created_at": now,
+                    "updated_at": now,
+                },
+                upsert=True,
+            )
+            handled += 1
+
+    return handled
