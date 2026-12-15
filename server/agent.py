@@ -1,7 +1,10 @@
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+import contextvars
 import json
 import os
 from pathlib import Path
+import threading
 from typing import Literal
 import httpx
 from dotenv import load_dotenv
@@ -20,6 +23,7 @@ from server.schemas import (
     AgentState,
     Analysis,
     Finding,
+    RegionPlan,
     ResearchPlan,
     Topic,
     TraceEvent,
@@ -34,6 +38,19 @@ load_dotenv(ROOT_DIR / ".env")
 MAX_TOOL_CALLS_PER_REGION = 15
 REPEATED_TOOL_FAILURE_LIMIT = 2
 MAX_RETRIES_PER_QUESTION = 2
+DEFAULT_MAX_CONCURRENT_REGIONS = 5
+
+
+def _parse_max_concurrent_regions() -> int:
+    raw = os.getenv(
+        "MAX_CONCURRENT_REGIONS",
+        str(DEFAULT_MAX_CONCURRENT_REGIONS),
+    ).strip()
+    try:
+        parsed = int(raw)
+    except ValueError:
+        return DEFAULT_MAX_CONCURRENT_REGIONS
+    return max(1, parsed)
 
 class Observation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -118,6 +135,8 @@ def run_analysis(
     on_progress: ProgressCallback | None = None,
 ) -> Analysis:
     """Plan research, run tools, record findings, and return the updated analysis."""
+    analysis_lock = threading.RLock()
+
     def emit(event: str, **payload: object) -> None:
         if on_progress is not None:
             on_progress(event, analysis, payload)
@@ -130,28 +149,29 @@ def run_analysis(
         topic: Topic | None = None,
         details: dict[str, object] | None = None,
     ) -> None:
-        event = TraceEvent(
-            seq=len(analysis.trace) + 1,
-            kind=kind,
-            stage=stage,
-            region=region,
-            topic=topic,
-            summary=summary,
-            details=details or {},
-        )
-        analysis.trace.append(event)
-        emit(
-            kind,
-            seq=event.seq,
-            trace_id=event.id,
-            kind=event.kind,
-            stage=event.stage,
-            region=event.region,
-            topic=event.topic,
-            summary=event.summary,
-            details=event.details,
-            timestamp=event.timestamp.isoformat(),
-        )
+        with analysis_lock:
+            event = TraceEvent(
+                seq=len(analysis.trace) + 1,
+                kind=kind,
+                stage=stage,
+                region=region,
+                topic=topic,
+                summary=summary,
+                details=details or {},
+            )
+            analysis.trace.append(event)
+            emit(
+                kind,
+                seq=event.seq,
+                trace_id=event.id,
+                kind=event.kind,
+                stage=event.stage,
+                region=event.region,
+                topic=event.topic,
+                summary=event.summary,
+                details=event.details,
+                timestamp=event.timestamp.isoformat(),
+            )
 
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
@@ -239,68 +259,77 @@ def run_analysis(
         "distribution",
     }
 
-    for region_plan in plan.regions:
-        state = analysis.agent_states.get(region_plan.region)
+    def process_region(region_plan: RegionPlan) -> None:
+        with analysis_lock:
+            state = analysis.agent_states.get(region_plan.region)
+            already_scored = (
+                state is not None
+                and state.status in {"completed", "failed"}
+                and region_plan.region in analysis.region_scores
+            )
+
         if state is not None and state.status in {"completed", "failed"}:
-            if region_plan.region in analysis.region_scores:
-                continue
+            if already_scored:
+                return
             region_score = score_region(
                 analysis,
                 state,
                 client=client,
                 model=model,
             )
-            analysis.region_scores[region_plan.region] = region_score
-            record_trace(
-                "decision",
-                "region_scored",
-                f"Scored {region_plan.region}: {region_score.overall_score:.2f}/100.",
-                region=region_plan.region,
-                details={
-                    "status": state.status,
-                    "overall_score": region_score.overall_score,
-                    "topic_scores": {
-                        topic: item.score
-                        for topic, item in region_score.topic_scores.items()
-                    },
-                    "cited_finding_ids": list(region_score.cited_finding_ids),
-                },
-            )
-            continue
-
-        resuming_region = state is not None and state.status == "researching"
-        if state is None:
-            state = AgentState(region=region_plan.region)
-            analysis.agent_states[region_plan.region] = state
-            state.status = "researching"
-            state.questions = region_plan.questions
-            state.current_question_index = 0
-            start_index = 0
-            record_trace(
-                "plan",
-                "region_started",
-                f"Starting research for {region_plan.region}.",
-                region=region_plan.region,
-                details={"question_count": len(region_plan.questions)},
-            )
-        else:
-            state.status = "researching"
-            state.questions = region_plan.questions
-            start_index = min(
-                state.current_question_index,
-                len(region_plan.questions),
-            )
-            if resuming_region:
+            with analysis_lock:
+                analysis.region_scores[region_plan.region] = region_score
                 record_trace(
-                    "plan",
-                    "region_resumed",
-                    f"Resuming research for {region_plan.region} at question {start_index + 1}.",
+                    "decision",
+                    "region_scored",
+                    f"Scored {region_plan.region}: {region_score.overall_score:.2f}/100.",
                     region=region_plan.region,
                     details={
-                        "question_index": start_index,
-                        "question_count": len(region_plan.questions),
+                        "status": state.status,
+                        "overall_score": region_score.overall_score,
+                        "topic_scores": {
+                            topic: item.score
+                            for topic, item in region_score.topic_scores.items()
+                        },
+                        "cited_finding_ids": list(region_score.cited_finding_ids),
                     },
                 )
+            return
+
+        with analysis_lock:
+            resuming_region = state is not None and state.status == "researching"
+            if state is None:
+                state = AgentState(region=region_plan.region)
+                analysis.agent_states[region_plan.region] = state
+                state.status = "researching"
+                state.questions = region_plan.questions
+                state.current_question_index = 0
+                start_index = 0
+                record_trace(
+                    "plan",
+                    "region_started",
+                    f"Starting research for {region_plan.region}.",
+                    region=region_plan.region,
+                    details={"question_count": len(region_plan.questions)},
+                )
+            else:
+                state.status = "researching"
+                state.questions = region_plan.questions
+                start_index = min(
+                    state.current_question_index,
+                    len(region_plan.questions),
+                )
+                if resuming_region:
+                    record_trace(
+                        "plan",
+                        "region_resumed",
+                        f"Resuming research for {region_plan.region} at question {start_index + 1}.",
+                        region=region_plan.region,
+                        details={
+                            "question_index": start_index,
+                            "question_count": len(region_plan.questions),
+                        },
+                    )
 
         stop_region = False
         stop_reason: str | None = None
@@ -309,35 +338,36 @@ def run_analysis(
             region_plan.questions[start_index:],
             start=start_index,
         ):
-            if state.tool_calls >= MAX_TOOL_CALLS_PER_REGION:
-                stop_region = True
-                stop_reason = "step limit reached"
-                update_open_gaps(
-                    state,
-                    [
-                        "Not researched due to the tool-call limit: "
-                        f"{remaining.topic}: {remaining.question}"
-                        for remaining in region_plan.questions[index:]
-                    ],
+            with analysis_lock:
+                if state.tool_calls >= MAX_TOOL_CALLS_PER_REGION:
+                    stop_region = True
+                    stop_reason = "step limit reached"
+                    update_open_gaps(
+                        state,
+                        [
+                            "Not researched due to the tool-call limit: "
+                            f"{remaining.topic}: {remaining.question}"
+                            for remaining in region_plan.questions[index:]
+                        ],
+                    )
+                    break
+                state.current_question_index = index
+                question_gap = (
+                    f"Evidence missing or unresolved for "
+                    f"{question.topic}: {question.question}"
                 )
-                break
-            state.current_question_index = index
-            record_trace(
-                "plan",
-                "question_started",
-                question.question,
-                region=region_plan.region,
-                topic=question.topic,
-                details={
-                    "question_index": index,
-                    "total_questions": len(region_plan.questions),
-                },
-            )
-            question_gap = (
-                f"Evidence missing or unresolved for "
-                f"{question.topic}: {question.question}"
-            )
-            update_open_gaps(state, [question_gap])
+                update_open_gaps(state, [question_gap])
+                record_trace(
+                    "plan",
+                    "question_started",
+                    question.question,
+                    region=region_plan.region,
+                    topic=question.topic,
+                    details={
+                        "question_index": index,
+                        "total_questions": len(region_plan.questions),
+                    },
+                )
             retry_attempts = 0
             force_final_response = False
             messages = [
@@ -420,109 +450,114 @@ def run_analysis(
                         continue
 
                     if observation is None:
-                        update_open_gaps(
-                            state,
-                            [
-                                f"No valid observation after "
-                                f"{MAX_RETRIES_PER_QUESTION} retries for "
-                                f"{question.topic}: {question.question}"
-                            ],
-                        )
-                        record_trace(
-                            "observation",
-                            "missing_observation",
-                            (
-                                f"No valid observation for {question.topic} after "
-                                f"{MAX_RETRIES_PER_QUESTION} retries."
-                            ),
-                            region=region_plan.region,
-                            topic=question.topic,
-                            details={"open_gaps": list(state.open_gaps)},
-                        )
+                        with analysis_lock:
+                            update_open_gaps(
+                                state,
+                                [
+                                    f"No valid observation after "
+                                    f"{MAX_RETRIES_PER_QUESTION} retries for "
+                                    f"{question.topic}: {question.question}"
+                                ],
+                            )
+                            record_trace(
+                                "observation",
+                                "missing_observation",
+                                (
+                                    f"No valid observation for {question.topic} after "
+                                    f"{MAX_RETRIES_PER_QUESTION} retries."
+                                ),
+                                region=region_plan.region,
+                                topic=question.topic,
+                                details={"open_gaps": list(state.open_gaps)},
+                            )
                         break
 
-                    recorded_finding_id: str | None = None
-                    if observation.claim.strip() and observation.evidence.strip():
-                        recorded_finding = Finding(
+                    with analysis_lock:
+                        recorded_finding_id: str | None = None
+                        if observation.claim.strip() and observation.evidence.strip():
+                            recorded_finding = Finding(
+                                region=region_plan.region,
+                                topic=question.topic,
+                                claim=observation.claim,
+                                evidence=observation.evidence,
+                                source_url=observation.source_url,
+                                confidence=observation.confidence,
+                            )
+                            state.findings.append(recorded_finding)
+                            recorded_finding_id = recorded_finding.id
+
+                        if is_weak_observation(observation):
+                            update_open_gaps(
+                                state,
+                                [
+                                    f"Weak evidence after "
+                                    f"{MAX_RETRIES_PER_QUESTION} retries for "
+                                    f"{question.topic}: {question.question}",
+                                    *observation.open_gaps,
+                                ],
+                            )
+                            obs_stage = "weak_observation"
+                        else:
+                            update_open_gaps(
+                                state,
+                                observation.open_gaps,
+                                resolved_gaps={question_gap},
+                            )
+                            obs_stage = "finding_recorded"
+
+                        record_trace(
+                            "observation",
+                            obs_stage,
+                            observation.claim.strip() or f"Recorded {question.topic} observation.",
                             region=region_plan.region,
                             topic=question.topic,
-                            claim=observation.claim,
-                            evidence=observation.evidence,
-                            source_url=observation.source_url,
-                            confidence=observation.confidence,
+                            details={
+                                "finding_id": recorded_finding_id,
+                                "confidence": observation.confidence,
+                                "source_url": observation.source_url,
+                                "open_gaps": list(state.open_gaps),
+                            },
                         )
-                        state.findings.append(recorded_finding)
-                        recorded_finding_id = recorded_finding.id
 
-                    if is_weak_observation(observation):
+                        if has_enough_evidence(state, required_topics):
+                            stop_region = True
+                            stop_reason = "enough evidence"
+                    break
+
+                with analysis_lock:
+                    if state.tool_calls + len(message.tool_calls) > MAX_TOOL_CALLS_PER_REGION:
+                        stop_region = True
+                        stop_reason = "step limit reached"
                         update_open_gaps(
                             state,
                             [
-                                f"Weak evidence after "
-                                f"{MAX_RETRIES_PER_QUESTION} retries for "
-                                f"{question.topic}: {question.question}",
-                                *observation.open_gaps,
+                                "Not researched because the tool-call limit prevented "
+                                f"another tool call: {remaining.topic}: "
+                                f"{remaining.question}"
+                                for remaining in region_plan.questions[index:]
                             ],
                         )
-                        obs_stage = "weak_observation"
-                    else:
-                        update_open_gaps(
-                            state,
-                            observation.open_gaps,
-                            resolved_gaps={question_gap},
-                        )
-                        obs_stage = "finding_recorded"
-
-                    record_trace(
-                        "observation",
-                        obs_stage,
-                        observation.claim.strip() or f"Recorded {question.topic} observation.",
-                        region=region_plan.region,
-                        topic=question.topic,
-                        details={
-                            "finding_id": recorded_finding_id,
-                            "confidence": observation.confidence,
-                            "source_url": observation.source_url,
-                            "open_gaps": list(state.open_gaps),
-                        },
-                    )
-
-                    if has_enough_evidence(state, required_topics):
-                        stop_region = True
-                        stop_reason = "enough evidence"
-                    break
-
-                if state.tool_calls + len(message.tool_calls) > MAX_TOOL_CALLS_PER_REGION:
-                    stop_region = True
-                    stop_reason = "step limit reached"
-                    update_open_gaps(
-                        state,
-                        [
-                            "Not researched because the tool-call limit prevented "
-                            f"another tool call: {remaining.topic}: "
-                            f"{remaining.question}"
-                            for remaining in region_plan.questions[index:]
-                        ],
-                    )
-                    break
+                        break
 
                 messages.append(message.model_dump(exclude_none=True))
 
                 empty_tool_result_seen = False
                 for tool_call in message.tool_calls:
                     arguments = json.loads(tool_call.function.arguments)
-                    record_trace(
-                        "action",
-                        "tool_call",
-                        f"Calling {tool_call.function.name}.",
-                        region=region_plan.region,
-                        topic=question.topic,
-                        details={
-                            "tool": tool_call.function.name,
-                            "arguments": arguments,
-                            "tool_call_number": state.tool_calls + 1,
-                        },
-                    )
+                    with analysis_lock:
+                        next_call_num = state.tool_calls + 1
+                        record_trace(
+                            "action",
+                            "tool_call",
+                            f"Calling {tool_call.function.name}.",
+                            region=region_plan.region,
+                            topic=question.topic,
+                            details={
+                                "tool": tool_call.function.name,
+                                "arguments": arguments,
+                                "tool_call_number": next_call_num,
+                            },
+                        )
 
                     try:
                         result = router.dispatch(tool_call.function.name, arguments)
@@ -557,13 +592,14 @@ def run_analysis(
                         if consecutive_tool_failures >= REPEATED_TOOL_FAILURE_LIMIT:
                             stop_region = True
                             stop_reason = "repeated tool failure"
-                        update_open_gaps(
-                            state,
-                            [
-                                    f"Tool {tool_call.function.name} failed with "
-                                    f"HTTP {exc.response.status_code}."
-                            ],
-                        )
+                        with analysis_lock:
+                            update_open_gaps(
+                                state,
+                                [
+                                        f"Tool {tool_call.function.name} failed with "
+                                        f"HTTP {exc.response.status_code}."
+                                ],
+                            )
                     except ValueError as exc:
                         if str(exc) == "Page response exceeds the 1 MB size limit":
                             result = {
@@ -588,12 +624,13 @@ def run_analysis(
                         if consecutive_tool_failures >= REPEATED_TOOL_FAILURE_LIMIT:
                             stop_region = True
                             stop_reason = "repeated tool failure"
-                        update_open_gaps(
-                            state,
-                            [
-                                    f"Tool {tool_call.function.name} failed: {exc}"
-                            ],
-                        )
+                        with analysis_lock:
+                            update_open_gaps(
+                                state,
+                                [
+                                        f"Tool {tool_call.function.name} failed: {exc}"
+                                ],
+                            )
                     except (httpx.RequestError, RuntimeError, LookupError) as exc:
                         result = {
                             "error": str(exc),
@@ -607,45 +644,47 @@ def run_analysis(
                         if consecutive_tool_failures >= REPEATED_TOOL_FAILURE_LIMIT:
                                 stop_region = True
                                 stop_reason = "repeated tool failure"
-                        update_open_gaps(
-                            state,
-                            [
-                                f"Tool {tool_call.function.name} failed: {exc}"
-                            ],
-                        )
+                        with analysis_lock:
+                            update_open_gaps(
+                                state,
+                                [
+                                    f"Tool {tool_call.function.name} failed: {exc}"
+                                ],
+                            )
 
-                    state.tool_calls += 1
                     is_empty_result = has_empty_tool_result(result)
                     empty_tool_result_seen = (
                         empty_tool_result_seen or is_empty_result
                     )
-                    if isinstance(result, dict) and "error" in result:
-                        record_trace(
-                            "observation",
-                            "tool_error",
-                            str(result["error"]),
-                            region=region_plan.region,
-                            topic=question.topic,
-                            details={
-                                "tool": tool_call.function.name,
-                                "result": result,
-                            },
-                        )
-                    else:
-                        record_trace(
-                            "observation",
-                            "tool_result",
-                            (
-                                f"{tool_call.function.name} returned "
-                                f"{'empty results' if is_empty_result else 'evidence'}."
-                            ),
-                            region=region_plan.region,
-                            topic=question.topic,
-                            details={
-                                "tool": tool_call.function.name,
-                                "empty": is_empty_result,
-                            },
-                        )
+                    with analysis_lock:
+                        state.tool_calls += 1
+                        if isinstance(result, dict) and "error" in result:
+                            record_trace(
+                                "observation",
+                                "tool_error",
+                                str(result["error"]),
+                                region=region_plan.region,
+                                topic=question.topic,
+                                details={
+                                    "tool": tool_call.function.name,
+                                    "result": result,
+                                },
+                            )
+                        else:
+                            record_trace(
+                                "observation",
+                                "tool_result",
+                                (
+                                    f"{tool_call.function.name} returned "
+                                    f"{'empty results' if is_empty_result else 'evidence'}."
+                                ),
+                                region=region_plan.region,
+                                topic=question.topic,
+                                details={
+                                    "tool": tool_call.function.name,
+                                    "empty": is_empty_result,
+                                },
+                            )
                     messages.append(
                         {
                             "role": "tool",
@@ -715,42 +754,43 @@ def run_analysis(
             if stop_region:
                 break
 
-        if stop_reason == "repeated tool failure":
-            state.status = "failed"
-            update_open_gaps(
-                state,
-                [
-                    "Stopped after repeated tool failures; some evidence is missing."
-                ],
-            )
-        else:
-            state.status = "completed"
+        with analysis_lock:
+            if stop_reason == "repeated tool failure":
+                state.status = "failed"
+                update_open_gaps(
+                    state,
+                    [
+                        "Stopped after repeated tool failures; some evidence is missing."
+                    ],
+                )
+            else:
+                state.status = "completed"
 
-        if stop_reason is not None:
-            record_trace(
-                "decision",
-                "stop_rule",
-                f"Stopped {region_plan.region}: {stop_reason}.",
-                region=region_plan.region,
-                details={
-                    "reason": stop_reason,
-                    "region_status": state.status,
-                    "tool_calls": state.tool_calls,
-                    "open_gaps": list(state.open_gaps),
-                },
-            )
-        else:
-            record_trace(
-                "decision",
-                "region_completed",
-                f"Completed research for {region_plan.region}.",
-                region=region_plan.region,
-                details={
-                    "region_status": state.status,
-                    "finding_count": len(state.findings),
-                    "open_gaps": list(state.open_gaps),
-                },
-            )
+            if stop_reason is not None:
+                record_trace(
+                    "decision",
+                    "stop_rule",
+                    f"Stopped {region_plan.region}: {stop_reason}.",
+                    region=region_plan.region,
+                    details={
+                        "reason": stop_reason,
+                        "region_status": state.status,
+                        "tool_calls": state.tool_calls,
+                        "open_gaps": list(state.open_gaps),
+                    },
+                )
+            else:
+                record_trace(
+                    "decision",
+                    "region_completed",
+                    f"Completed research for {region_plan.region}.",
+                    region=region_plan.region,
+                    details={
+                        "region_status": state.status,
+                        "finding_count": len(state.findings),
+                        "open_gaps": list(state.open_gaps),
+                    },
+                )
 
         region_score = score_region(
             analysis,
@@ -758,22 +798,58 @@ def run_analysis(
             client=client,
             model=model,
         )
-        analysis.region_scores[region_plan.region] = region_score
-        record_trace(
-            "decision",
-            "region_scored",
-            f"Scored {region_plan.region}: {region_score.overall_score:.2f}/100.",
-            region=region_plan.region,
-            details={
-                "status": state.status,
-                "overall_score": region_score.overall_score,
-                "topic_scores": {
-                    topic: item.score
-                    for topic, item in region_score.topic_scores.items()
+        with analysis_lock:
+            analysis.region_scores[region_plan.region] = region_score
+            record_trace(
+                "decision",
+                "region_scored",
+                f"Scored {region_plan.region}: {region_score.overall_score:.2f}/100.",
+                region=region_plan.region,
+                details={
+                    "status": state.status,
+                    "overall_score": region_score.overall_score,
+                    "topic_scores": {
+                        topic: item.score
+                        for topic, item in region_score.topic_scores.items()
+                    },
+                    "cited_finding_ids": list(region_score.cited_finding_ids),
                 },
-                "cited_finding_ids": list(region_score.cited_finding_ids),
-            },
-        )
+            )
+
+    if len(plan.regions) <= 1:
+        for region_plan in plan.regions:
+            process_region(region_plan)
+    else:
+        max_workers = min(len(plan.regions), _parse_max_concurrent_regions())
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = [
+                executor.submit(
+                    contextvars.copy_context().run,
+                    process_region,
+                    region_plan,
+                )
+                for region_plan in plan.regions
+            ]
+            first_error: BaseException | None = None
+            for future in futures:
+                try:
+                    future.result()
+                except BaseException as exc:
+                    if first_error is None:
+                        first_error = exc
+            if first_error is not None:
+                raise first_error
+
+        analysis.agent_states = {
+            rp.region: analysis.agent_states[rp.region]
+            for rp in plan.regions
+            if rp.region in analysis.agent_states
+        }
+        analysis.region_scores = {
+            rp.region: analysis.region_scores[rp.region]
+            for rp in plan.regions
+            if rp.region in analysis.region_scores
+        }
 
     analysis.comparison = compare_regions(analysis)
     record_trace(

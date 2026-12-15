@@ -1,5 +1,7 @@
 import json
 import os
+import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -425,6 +427,140 @@ class MultiRegionComparisonTests(unittest.TestCase):
         self.assertIn("## Region Comparison", result.report.markdown)
         self.assertIn("| 1 | Western Europe | completed | 82.50 |", result.report.markdown)
         self.assertIn("| 2 | North America | completed | 64.75 |", result.report.markdown)
+
+    @patch.dict(os.environ, {"GROQ_API_KEY": "test-key", "GROQ_MODEL": "test-model"})
+    @patch("server.agent.write_plan")
+    @patch("server.agent.create_default_router")
+    @patch("server.agent.Groq")
+    def test_run_analysis_executes_and_scores_regions_concurrently(
+        self,
+        groq_factory,
+        router_factory,
+        write_plan_mock,
+    ):
+        regions = ["North America", "Western Europe", "South Asia"]
+        plan = {
+            "regions": [
+                {
+                    "region": region,
+                    "questions": [
+                        {"topic": topic, "question": f"{region} {topic}"}
+                        for topic in ("demand", "competitors", "regulations", "distribution")
+                    ],
+                }
+                for region in regions
+            ]
+        }
+
+        concurrency_lock = threading.Lock()
+        active_regions = 0
+        max_concurrent_regions = 0
+
+        def fake_create(**kwargs):
+            nonlocal active_regions, max_concurrent_regions
+            last_content = kwargs["messages"][-1]["content"]
+            if "Plan focused market-entry research" in last_content:
+                return _completion(plan)
+
+            if "Research this question for the request below." in last_content:
+                with concurrency_lock:
+                    active_regions += 1
+                    max_concurrent_regions = max(max_concurrent_regions, active_regions)
+                try:
+                    time.sleep(0.08)
+                finally:
+                    with concurrency_lock:
+                        active_regions -= 1
+
+                region_label = next(
+                    r for r in regions if f'"region": "{r}"' in last_content
+                )
+                topic = next(
+                    line.split("Topic: ", 1)[1].strip()
+                    for line in last_content.splitlines()
+                    if line.startswith("Topic: ")
+                )
+                return _completion(
+                    {
+                        "claim": f"{region_label} {topic} claim",
+                        "evidence": f"{region_label} {topic} evidence",
+                        "source_url": f"https://example.com/{topic}",
+                        "confidence": "high",
+                        "open_gaps": [],
+                    }
+                )
+
+            findings_section = last_content.split("Findings:\n", 1)[1].split(
+                "\n\nOpen Gaps:",
+                1,
+            )[0]
+            recorded = json.loads(findings_section)
+            by_topic = {item["topic"]: item["id"] for item in recorded}
+            time.sleep(0.05)
+            return _completion(
+                {
+                    topic: {
+                        "score": 80,
+                        "rationale": f"Scored {topic}",
+                        "finding_ids": [by_topic[topic]],
+                    }
+                    for topic in ("demand", "competitors", "regulations", "distribution")
+                }
+                | {"summary": "Concurrent scoring summary"}
+            )
+
+        groq_factory.return_value.chat.completions.create.side_effect = fake_create
+        router_factory.return_value.list_tools.return_value = []
+
+        from server.schemas import MarketEntryPlan, RegionEntryPlan
+
+        write_plan_mock.return_value = MarketEntryPlan(
+            executive_summary="All regions researched.",
+            recommended_region="North America",
+            key_claims=[],
+            region_plans=[
+                RegionEntryPlan(
+                    region=region,
+                    rank=idx + 1,
+                    overall_score=80.0,
+                    recommendation=f"Proceed in {region}.",
+                )
+                for idx, region in enumerate(regions)
+            ],
+            markdown="# Report",
+        )
+
+        progress_seqs: list[int] = []
+
+        def on_progress(_event: str, analysis_snapshot: Analysis, payload: dict[str, object]) -> None:
+            # Verify serialization under active concurrent workers never throws or skips seqs.
+            analysis_snapshot.model_dump(mode="json")
+            if isinstance(payload.get("seq"), int):
+                progress_seqs.append(int(payload["seq"]))
+
+        started = time.monotonic()
+        result = run_analysis(
+            Analysis(
+                product="Reusable bottle",
+                price_band="mid-range",
+                target_customer="commuters",
+                regions=regions,
+            ),
+            on_progress=on_progress,
+        )
+        elapsed = time.monotonic() - started
+
+        self.assertEqual(result.status, "awaiting_approval")
+        self.assertGreaterEqual(max_concurrent_regions, 2)
+        # Sequential would take >= 3 * (4 * 0.08 + 0.05) = 1.11s; concurrent finishes in ~0.4s.
+        self.assertLess(elapsed, 0.85)
+        self.assertEqual(set(result.agent_states), set(regions))
+        self.assertEqual(set(result.region_scores), set(regions))
+        self.assertEqual(
+            [event.seq for event in result.trace],
+            list(range(1, len(result.trace) + 1)),
+        )
+        self.assertEqual(progress_seqs, list(range(1, len(result.trace) + 1)))
 
 
 if __name__ == "__main__":

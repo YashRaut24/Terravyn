@@ -1,4 +1,6 @@
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
+import contextvars
 import os
 from pathlib import Path
 
@@ -260,17 +262,42 @@ def rescore_for_price_band(
         }
     )
 
-    for region in analysis.regions:
-        state = analysis.agent_states.get(region)
+    def _score_one(region: str) -> tuple[str, RegionScore]:
+        state = simulated.agent_states.get(region)
         if state is None:
             state = AgentState(region=region)
             simulated.agent_states[region] = state
-        simulated_scores[region] = score_region(
+        return region, score_region(
             simulated,
             state,
             client=client,
             model=model,
         )
+
+    if len(analysis.regions) <= 1:
+        for region in analysis.regions:
+            scored_region, score = _score_one(region)
+            simulated_scores[scored_region] = score
+    else:
+        max_workers = min(len(analysis.regions), 5)
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = [
+                executor.submit(contextvars.copy_context().run, _score_one, region)
+                for region in analysis.regions
+            ]
+            first_error: BaseException | None = None
+            results_by_region: dict[str, RegionScore] = {}
+            for future in futures:
+                try:
+                    scored_region, score = future.result()
+                    results_by_region[scored_region] = score
+                except BaseException as exc:
+                    if first_error is None:
+                        first_error = exc
+            if first_error is not None:
+                raise first_error
+        for region in analysis.regions:
+            simulated_scores[region] = results_by_region[region]
 
     comparison = compare_regions(simulated)
     region_results: list[WhatIfRegionResult] = []
