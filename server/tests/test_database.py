@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from types import SimpleNamespace
@@ -6,17 +7,23 @@ from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
+import server.db as db_module
 from server.db import (
     ANALYSES_COLLECTION,
+    ANALYSIS_JOBS_COLLECTION,
     TRACES_COLLECTION,
+    close_mongo_client,
     ensure_indexes,
+    get_mongo_client,
     list_analyses_from_db,
     list_analysis_summaries_from_db,
     load_analysis,
     load_traces,
+    purge_expired_analyses,
     save_analysis,
     save_trace_event,
 )
+from server.queue import enqueue_analysis_job
 from server.main import app
 from server.routes import AnalysisEventBroker, execute_analysis
 from server.schemas import AgentState, Analysis, Finding, TraceEvent
@@ -55,8 +62,14 @@ class DatabasePersistenceTests(unittest.TestCase):
             ([("owner_id", 1), ("created_at", -1), ("id", -1)], {}),
             analyses_indexes,
         )
+        self.assertIn(([("expires_at", 1)], {"expireAfterSeconds": 0}), analyses_indexes)
         self.assertIn(([("analysis_id", 1), ("seq", 1)], {"unique": True}), traces_indexes)
         self.assertIn(([("analysis_id", 1), ("kind", 1), ("seq", 1)], {}), traces_indexes)
+        self.assertIn(([("expires_at", 1)], {"expireAfterSeconds": 0}), traces_indexes)
+        self.assertIn(
+            ([("expires_at", 1)], {"expireAfterSeconds": 0}),
+            self.db[ANALYSIS_JOBS_COLLECTION].indexes,
+        )
 
     def test_save_and_load_analysis_stores_analyses_and_traces_separately(self):
         events = [
@@ -274,6 +287,79 @@ class DatabasePersistenceTests(unittest.TestCase):
 
         missing_traces = self.client.get("/api/analyses/missing/traces")
         self.assertEqual(missing_traces.status_code, 404)
+
+    def test_mongo_client_is_lazy_and_closed_cleanly(self):
+        self.assertIsNone(db_module._client)
+        mock_client = Mock()
+        with (
+            patch.dict(os.environ, {"MONGODB_URI": "mongodb://localhost:27017"}),
+            patch("server.db.MongoClient", return_value=mock_client) as client_cls,
+        ):
+            first = get_mongo_client()
+            second = get_mongo_client()
+            self.assertIs(first, mock_client)
+            self.assertIs(second, mock_client)
+            client_cls.assert_called_once()
+            close_mongo_client()
+            mock_client.close.assert_called_once()
+            self.assertIsNone(db_module._client)
+
+    def test_retention_policy_sets_ttl_and_purges_only_expired_terminal_runs(self):
+        now = datetime.now(timezone.utc)
+        old_approved = Analysis(
+            id="expired-approved",
+            owner_id=self.user.id,
+            product="Old bottle",
+            price_band="low",
+            target_customer="students",
+            regions=["North America"],
+            status="approved",
+            created_at=now - timedelta(days=100),
+            trace=[TraceEvent(seq=1, kind="decision", stage="user_approved", summary="Done")],
+        )
+        old_running = Analysis(
+            id="old-running",
+            owner_id=self.user.id,
+            product="Active bottle",
+            price_band="mid-range",
+            target_customer="commuters",
+            regions=["North America"],
+            status="running",
+            created_at=now - timedelta(days=100),
+        )
+        fresh_approved = Analysis(
+            id="fresh-approved",
+            owner_id=self.user.id,
+            product="Recent bottle",
+            price_band="mid-range",
+            target_customer="commuters",
+            regions=["North America"],
+            status="approved",
+            created_at=now - timedelta(days=5),
+            trace=[TraceEvent(seq=1, kind="decision", stage="user_approved", summary="Done")],
+        )
+
+        for item in (old_approved, old_running, fresh_approved):
+            save_analysis(self.db, item)
+            enqueue_analysis_job(self.db, item.id)
+
+        raw_fresh = self.db[ANALYSES_COLLECTION].find_one({"id": "fresh-approved"})
+        self.assertIsNotNone(raw_fresh)
+        self.assertIsInstance(raw_fresh.get("expires_at"), datetime)
+        self.assertIsNotNone(load_analysis(self.db, "fresh-approved"))
+
+        summary = purge_expired_analyses(self.db, retention_days=90)
+        self.assertEqual(
+            summary,
+            {"analyses_deleted": 1, "traces_deleted": 1, "jobs_deleted": 1},
+        )
+        self.assertIsNone(load_analysis(self.db, "expired-approved"))
+        self.assertEqual(load_traces(self.db, "expired-approved"), [])
+        self.assertIsNone(
+            self.db[ANALYSIS_JOBS_COLLECTION].find_one({"analysis_id": "expired-approved"})
+        )
+        self.assertIsNotNone(load_analysis(self.db, "old-running"))
+        self.assertIsNotNone(load_analysis(self.db, "fresh-approved"))
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import threading
 
 from dotenv import load_dotenv
 from fastapi import Request
@@ -23,10 +24,6 @@ from server.schemas import (
 ROOT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT_DIR / ".env")
 
-MONGODB_URI = os.getenv("MONGODB_URI")
-if not MONGODB_URI:
-    raise RuntimeError("MONGODB_URI is missing from the repository-root .env file")
-
 ANALYSES_COLLECTION = "analyses"
 TRACES_COLLECTION = "traces"
 USERS_COLLECTION = "users"
@@ -35,30 +32,103 @@ ANALYSIS_JOBS_COLLECTION = "analysis_jobs"
 ANALYSIS_EVENTS_COLLECTION = "analysis_events"
 ANALYSIS_EVENT_COUNTERS_COLLECTION = "analysis_event_counters"
 SEARCH_CACHE_COLLECTION = "search_cache"
-MONGODB_DB_NAME = os.getenv("MONGODB_DB_NAME", "terravyn").strip() or "terravyn"
+DEFAULT_ANALYSIS_RETENTION_DAYS = 90
 
-client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=5000)
-database: Database = client[MONGODB_DB_NAME]
+_client_lock = threading.Lock()
+_client: MongoClient | None = None
+
+
+def _get_mongodb_uri() -> str:
+    uri = os.getenv("MONGODB_URI", "").strip()
+    if not uri:
+        raise RuntimeError("MONGODB_URI is missing from the repository-root .env file")
+    return uri
+
+
+def get_db_name() -> str:
+    """Return configured MongoDB database name."""
+    return os.getenv("MONGODB_DB_NAME", "terravyn").strip() or "terravyn"
+
+
+def get_mongo_client() -> MongoClient:
+    """Lazily initialize and return the shared MongoClient singleton."""
+    global _client
+    with _client_lock:
+        if _client is None:
+            _client = MongoClient(
+                _get_mongodb_uri(),
+                serverSelectionTimeoutMS=5000,
+            )
+        return _client
+
+
+def get_default_database() -> Database:
+    """Return the default MongoDB Database handle from the lazy client."""
+    return get_mongo_client()[get_db_name()]
+
+
+def close_mongo_client() -> None:
+    """Close and reset the shared MongoClient singleton on shutdown."""
+    global _client
+    with _client_lock:
+        if _client is not None:
+            _client.close()
+            _client = None
+
+
+def get_analysis_retention_days() -> int:
+    """Return configured retention window in days (0 disables automatic expiration)."""
+    raw = os.getenv(
+        "ANALYSIS_RETENTION_DAYS",
+        str(DEFAULT_ANALYSIS_RETENTION_DAYS),
+    ).strip()
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return DEFAULT_ANALYSIS_RETENTION_DAYS
+
+
+def compute_retention_expiry(
+    anchor: datetime | None = None,
+    retention_days: int | None = None,
+) -> datetime | None:
+    """Compute UTC expiration timestamp for MongoDB TTL retention, or None if disabled."""
+    days = (
+        get_analysis_retention_days()
+        if retention_days is None
+        else max(0, retention_days)
+    )
+    if days <= 0:
+        return None
+    base = anchor or datetime.now(timezone.utc)
+    normalized = (
+        base.replace(tzinfo=timezone.utc)
+        if base.tzinfo is None
+        else base.astimezone(timezone.utc)
+    )
+    return normalized + timedelta(days=days)
 
 
 def get_database(request: Request) -> Database:
-    """Resolve the active MongoDB database from app state or default client."""
+    """Resolve the active MongoDB database from app state or lazy default client."""
     db = getattr(request.app.state, "database", None)
-    return db if db is not None else database
+    return db if db is not None else get_default_database()
 
 
 def ensure_indexes(db: Database) -> None:
-    """Create MongoDB indexes for analyses, traces, users, and sessions collections."""
+    """Create MongoDB indexes for analyses, traces, users, sessions, jobs, and caches."""
     analyses = db[ANALYSES_COLLECTION]
     analyses.create_index([("id", 1)], unique=True)
     analyses.create_index([("created_at", -1), ("id", -1)])
     analyses.create_index([("status", 1), ("created_at", -1), ("id", -1)])
     analyses.create_index([("owner_id", 1), ("created_at", -1), ("id", -1)])
     analyses.create_index([("owner_id", 1), ("status", 1), ("created_at", -1), ("id", -1)])
+    analyses.create_index([("expires_at", 1)], expireAfterSeconds=0)
 
     traces = db[TRACES_COLLECTION]
     traces.create_index([("analysis_id", 1), ("seq", 1)], unique=True)
     traces.create_index([("analysis_id", 1), ("kind", 1), ("seq", 1)])
+    traces.create_index([("expires_at", 1)], expireAfterSeconds=0)
 
     users = db[USERS_COLLECTION]
     users.create_index([("id", 1)], unique=True)
@@ -73,6 +143,7 @@ def ensure_indexes(db: Database) -> None:
     jobs.create_index([("analysis_id", 1)], unique=True)
     jobs.create_index([("status", 1), ("available_at", 1)])
     jobs.create_index([("lease_expires_at", 1)])
+    jobs.create_index([("expires_at", 1)], expireAfterSeconds=0)
 
     events = db[ANALYSIS_EVENTS_COLLECTION]
     events.create_index([("analysis_id", 1), ("event_seq", 1)], unique=True)
@@ -86,11 +157,18 @@ def ensure_indexes(db: Database) -> None:
 def _serialize_analysis(analysis: Analysis) -> dict[str, object]:
     doc = analysis.model_dump(mode="json", exclude={"trace"})
     doc["_id"] = analysis.id
+    expires_at = compute_retention_expiry(analysis.created_at)
+    if expires_at is not None:
+        doc["expires_at"] = expires_at
     return doc
 
 
 def _deserialize_analysis(doc: Mapping[str, object]) -> Analysis:
-    payload = {key: value for key, value in doc.items() if key != "_id"}
+    payload = {
+        key: value
+        for key, value in doc.items()
+        if key not in {"_id", "expires_at"}
+    }
     return Analysis.model_validate(payload)
 
 
@@ -101,6 +179,9 @@ def _serialize_trace_event(
     doc = event.model_dump(mode="json")
     doc["_id"] = f"{analysis_id}:{event.seq}"
     doc["analysis_id"] = analysis_id
+    expires_at = compute_retention_expiry(event.timestamp)
+    if expires_at is not None:
+        doc["expires_at"] = expires_at
     return doc
 
 
@@ -108,7 +189,7 @@ def _deserialize_trace_event(doc: Mapping[str, object]) -> TraceEvent:
     payload = {
         key: value
         for key, value in doc.items()
-        if key not in {"_id", "analysis_id"}
+        if key not in {"_id", "analysis_id", "expires_at"}
     }
     return TraceEvent.model_validate(payload)
 
@@ -544,3 +625,71 @@ def recover_stale_analyses(
             handled += 1
 
     return handled
+
+
+def _parse_utc_datetime(raw: object) -> datetime | None:
+    if isinstance(raw, datetime):
+        return (
+            raw.replace(tzinfo=timezone.utc)
+            if raw.tzinfo is None
+            else raw.astimezone(timezone.utc)
+        )
+    if isinstance(raw, str):
+        try:
+            parsed = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+        return (
+            parsed.replace(tzinfo=timezone.utc)
+            if parsed.tzinfo is None
+            else parsed.astimezone(timezone.utc)
+        )
+    return None
+
+
+def purge_expired_analyses(
+    db: Database,
+    retention_days: int | None = None,
+) -> dict[str, int]:
+    """Delete terminal analyses older than the retention window and cascade to traces/jobs."""
+    days = (
+        get_analysis_retention_days()
+        if retention_days is None
+        else max(0, retention_days)
+    )
+    if days <= 0:
+        return {"analyses_deleted": 0, "traces_deleted": 0, "jobs_deleted": 0}
+
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=days)
+    candidates = db[ANALYSES_COLLECTION].find(
+        {"status": {"$in": ["approved", "awaiting_approval", "failed"]}},
+        {"_id": 0, "id": 1, "created_at": 1, "expires_at": 1},
+    )
+    expired_ids: list[str] = []
+    for doc in candidates:
+        expires_at = _parse_utc_datetime(doc.get("expires_at"))
+        created_at = _parse_utc_datetime(doc.get("created_at"))
+        is_expired = (expires_at is not None and expires_at <= now) or (
+            created_at is not None and created_at <= cutoff
+        )
+        if is_expired and isinstance(doc.get("id"), str):
+            expired_ids.append(doc["id"])
+
+    if not expired_ids:
+        return {"analyses_deleted": 0, "traces_deleted": 0, "jobs_deleted": 0}
+
+    analyses_res = db[ANALYSES_COLLECTION].delete_many(
+        {"id": {"$in": expired_ids}}
+    )
+    traces_res = db[TRACES_COLLECTION].delete_many(
+        {"analysis_id": {"$in": expired_ids}}
+    )
+    jobs_res = db[ANALYSIS_JOBS_COLLECTION].delete_many(
+        {"analysis_id": {"$in": expired_ids}}
+    )
+    return {
+        "analyses_deleted": int(getattr(analyses_res, "deleted_count", 0)),
+        "traces_deleted": int(getattr(traces_res, "deleted_count", 0)),
+        "jobs_deleted": int(getattr(jobs_res, "deleted_count", 0)),
+    }

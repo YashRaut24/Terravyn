@@ -12,6 +12,7 @@ from pymongo.database import Database
 
 from server.db import (
     ANALYSIS_JOBS_COLLECTION,
+    compute_retention_expiry,
     load_analysis,
     save_analysis,
 )
@@ -188,15 +189,17 @@ def renew_job_lease(
 def complete_job(db: Database, analysis_id: str, worker_id: str) -> None:
     """Mark a durable analysis job completed."""
     now = datetime.now(timezone.utc)
+    updates: dict[str, object] = {
+        "status": "completed",
+        "lease_expires_at": None,
+        "updated_at": now,
+    }
+    expires_at = compute_retention_expiry(now)
+    if expires_at is not None:
+        updates["expires_at"] = expires_at
     db[ANALYSIS_JOBS_COLLECTION].update_one(
         {"analysis_id": analysis_id, "worker_id": worker_id},
-        {
-            "$set": {
-                "status": "completed",
-                "lease_expires_at": None,
-                "updated_at": now,
-            }
-        },
+        {"$set": updates},
     )
 
 
@@ -208,16 +211,18 @@ def fail_job(
 ) -> None:
     """Mark a durable analysis job failed."""
     now = datetime.now(timezone.utc)
+    updates: dict[str, object] = {
+        "status": "failed",
+        "lease_expires_at": None,
+        "updated_at": now,
+        "last_error_code": error_code,
+    }
+    expires_at = compute_retention_expiry(now)
+    if expires_at is not None:
+        updates["expires_at"] = expires_at
     db[ANALYSIS_JOBS_COLLECTION].update_one(
         {"analysis_id": analysis_id, "worker_id": worker_id},
-        {
-            "$set": {
-                "status": "failed",
-                "lease_expires_at": None,
-                "updated_at": now,
-                "last_error_code": error_code,
-            }
-        },
+        {"$set": updates},
     )
 
 

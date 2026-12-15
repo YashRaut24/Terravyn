@@ -2,7 +2,14 @@ import logging
 import signal
 import threading
 
-from server.db import client, database, ensure_indexes, recover_stale_analyses
+from server.db import (
+    close_mongo_client,
+    ensure_indexes,
+    get_default_database,
+    get_mongo_client,
+    purge_expired_analyses,
+    recover_stale_analyses,
+)
 from server.queue import AnalysisQueueWorker
 from server.routes import AnalysisEventBroker, execute_analysis
 
@@ -12,8 +19,11 @@ logger = logging.getLogger(__name__)
 def main() -> None:
     """Run a standalone durable Terravyn analysis queue worker."""
     logging.basicConfig(level=logging.INFO)
-    client.admin.command("ping")
+    db_client = get_mongo_client()
+    db_client.admin.command("ping")
+    database = get_default_database()
     ensure_indexes(database)
+    purge_expired_analyses(database)
     recovered = recover_stale_analyses(database)
     if recovered:
         logger.info("Re-queued %d interrupted analysis run(s)", recovered)
@@ -56,7 +66,7 @@ def main() -> None:
             pass
     finally:
         worker.stop()
-        client.close()
+        close_mongo_client()
 
 
 if __name__ == "__main__":

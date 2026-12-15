@@ -26,7 +26,6 @@ from server.auth import get_current_user
 from server.db import (
     ANALYSES_COLLECTION,
     TRACES_COLLECTION,
-    database as default_database,
     get_database,
     list_analysis_summaries_from_db,
     load_analysis,

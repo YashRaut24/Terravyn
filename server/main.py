@@ -7,7 +7,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .auth_routes import router as auth_router
-from .db import client, database, ensure_indexes, recover_stale_analyses
+from .db import (
+    close_mongo_client,
+    ensure_indexes,
+    get_default_database,
+    get_mongo_client,
+    purge_expired_analyses,
+    recover_stale_analyses,
+)
 from .queue import AnalysisQueueWorker, get_worker_mode
 from .rate_limit import SlidingWindowRateLimiter
 from .routes import AnalysisEventBroker, execute_analysis, router as analyses_router
@@ -29,8 +36,11 @@ def parse_cors_origins(raw: str | None = None) -> list[str]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    client.admin.command("ping")
+    db_client = get_mongo_client()
+    db_client.admin.command("ping")
+    database = get_default_database()
     ensure_indexes(database)
+    purge_expired_analyses(database)
     recover_stale_analyses(database)
     broker = AnalysisEventBroker(db=database)
     app.state.database = database
@@ -70,7 +80,7 @@ async def lifespan(app: FastAPI):
         if worker is not None:
             worker.stop()
         set_shared_search_cache_db(None)
-        client.close()
+        close_mongo_client()
 
 
 app = FastAPI(title="Terravyn API", lifespan=lifespan)
