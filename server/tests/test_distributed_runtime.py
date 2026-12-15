@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -16,6 +17,7 @@ from server.db import (
     ANALYSIS_JOBS_COLLECTION,
     SEARCH_CACHE_COLLECTION,
     ensure_indexes,
+    load_analysis as real_load_analysis,
     save_analysis,
 )
 from server.main import app
@@ -457,6 +459,73 @@ class DistributedRuntimeTests(unittest.TestCase):
             [event.seq for event in resumed.trace],
             list(range(1, len(resumed.trace) + 1)),
         )
+
+    @patch.dict(os.environ, {"SSE_POLL_INTERVAL_SECONDS": "0.05"})
+    def test_stream_analysis_offloads_slow_db_polls_without_blocking_event_loop(self):
+        analysis = Analysis(
+            id="nonblocking-sse-1",
+            owner_id=self.user.id,
+            product="Reusable bottle",
+            price_band="mid-range",
+            target_customer="commuters",
+            regions=["North America"],
+            status="pending",
+        )
+        save_analysis(self.db, analysis)
+        calls = {"count": 0}
+
+        def slow_load_analysis(db, analysis_id):
+            calls["count"] += 1
+            time.sleep(0.20)
+            if calls["count"] >= 4:
+                current = real_load_analysis(db, analysis_id)
+                if current is not None and current.status == "pending":
+                    current.status = "awaiting_approval"
+                    save_analysis(db, current)
+                    return current
+            return real_load_analysis(db, analysis_id)
+
+        async def run_concurrent() -> tuple[float, float, list[tuple[str, dict[str, object]]]]:
+            started = time.monotonic()
+            ticker_finished_at = 0.0
+            stream_finished_at = 0.0
+            frames: list[tuple[str, dict[str, object]]] = []
+
+            async def ticker() -> None:
+                nonlocal ticker_finished_at
+                for _ in range(6):
+                    await asyncio.sleep(0.02)
+                ticker_finished_at = time.monotonic() - started
+
+            async def read_stream() -> None:
+                nonlocal stream_finished_at, frames
+                transport = httpx.ASGITransport(app=app)
+                async with httpx.AsyncClient(
+                    transport=transport,
+                    base_url="http://testserver",
+                ) as async_client:
+                    async with async_client.stream(
+                        "GET",
+                        f"/api/analyses/{analysis.id}/stream",
+                        headers=self.headers,
+                    ) as response:
+                        self.assertEqual(response.status_code, 200)
+                        body = (await response.aread()).decode("utf-8")
+                frames = _parse_sse_frames(body)
+                stream_finished_at = time.monotonic() - started
+
+            with (
+                patch("server.db.load_analysis", side_effect=slow_load_analysis),
+                patch("server.routes.load_analysis", side_effect=slow_load_analysis),
+            ):
+                await asyncio.gather(read_stream(), ticker())
+            return ticker_finished_at, stream_finished_at, frames
+
+        ticker_elapsed, stream_elapsed, frames = asyncio.run(run_concurrent())
+        self.assertGreaterEqual(calls["count"], 4)
+        self.assertLess(ticker_elapsed, 0.35)
+        self.assertLess(ticker_elapsed, stream_elapsed)
+        self.assertEqual(frames[-1][0], "done")
 
 
 if __name__ == "__main__":

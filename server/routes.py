@@ -28,11 +28,11 @@ from server.db import (
     TRACES_COLLECTION,
     database as default_database,
     get_database,
-    get_latest_stream_seq,
     list_analyses_from_db,
     load_analysis,
-    load_stream_events,
+    load_stream_bootstrap_async,
     load_traces,
+    poll_stream_state_async,
     save_analysis,
     save_stream_event,
     save_trace_event,
@@ -476,7 +476,7 @@ async def stream_analysis(
     broker: AnalysisEventBroker = Depends(get_event_broker),
 ) -> StreamingResponse:
     """Stream live status and trace events (plan, action, observation, decision) over SSE."""
-    _load_owned_analysis(db, analysis_id, current_user)
+    await asyncio.to_thread(_load_owned_analysis, db, analysis_id, current_user)
 
     start_after_seq = _parse_last_event_seq(request, after_seq)
     try:
@@ -491,10 +491,10 @@ async def stream_analysis(
         loop = asyncio.get_running_loop()
         queue = broker.subscribe(analysis_id, loop)
         last_sent_seq = start_after_seq
-        last_stream_seq = get_latest_stream_seq(db, analysis_id)
+        last_stream_seq = 0
         idle_polls = 0
         try:
-            current = load_analysis(db, analysis_id)
+            current, last_stream_seq = await load_stream_bootstrap_async(db, analysis_id)
             if current is None:
                 yield format_sse(
                     "error",
@@ -542,11 +542,12 @@ async def stream_analysis(
                     )
                 except asyncio.TimeoutError:
                     emitted_terminal = False
-                    for stream_seq, ev_name, ev_data in load_stream_events(
+                    stream_events, refreshed = await poll_stream_state_async(
                         db,
                         analysis_id,
-                        after_event_seq=last_stream_seq,
-                    ):
+                        last_stream_seq,
+                    )
+                    for stream_seq, ev_name, ev_data in stream_events:
                         last_stream_seq = stream_seq
                         seq = ev_data.get("seq")
                         if isinstance(seq, int):
@@ -566,7 +567,6 @@ async def stream_analysis(
                     if emitted_terminal:
                         break
 
-                    refreshed = load_analysis(db, analysis_id)
                     if refreshed is None:
                         break
                     for item in refreshed.trace:

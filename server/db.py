@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 import os
@@ -244,6 +245,47 @@ def get_latest_stream_seq(db: Database, analysis_id: str) -> int:
     if counter and isinstance(counter.get("seq"), int):
         return int(counter["seq"])
     return 0
+
+
+def _load_stream_bootstrap_sync(
+    db: Database,
+    analysis_id: str,
+) -> tuple[Analysis | None, int]:
+    latest_seq = get_latest_stream_seq(db, analysis_id)
+    current = load_analysis(db, analysis_id)
+    return current, latest_seq
+
+
+async def load_stream_bootstrap_async(
+    db: Database,
+    analysis_id: str,
+) -> tuple[Analysis | None, int]:
+    """Load initial SSE snapshot and stream sequence off the asyncio event loop."""
+    return await asyncio.to_thread(_load_stream_bootstrap_sync, db, analysis_id)
+
+
+def _poll_stream_state_sync(
+    db: Database,
+    analysis_id: str,
+    after_event_seq: int,
+) -> tuple[list[tuple[int, str, dict[str, object]]], Analysis | None]:
+    events = load_stream_events(db, analysis_id, after_event_seq=after_event_seq)
+    refreshed = load_analysis(db, analysis_id)
+    return events, refreshed
+
+
+async def poll_stream_state_async(
+    db: Database,
+    analysis_id: str,
+    after_event_seq: int,
+) -> tuple[list[tuple[int, str, dict[str, object]]], Analysis | None]:
+    """Poll cross-worker stream events and analysis status off the asyncio event loop."""
+    return await asyncio.to_thread(
+        _poll_stream_state_sync,
+        db,
+        analysis_id,
+        after_event_seq,
+    )
 
 
 def recover_stale_analyses(
