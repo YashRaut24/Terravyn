@@ -38,13 +38,27 @@ export function App() {
     setInitialLoading(true);
     setInitialError(null);
     try {
-      const recent = await listAnalyses({ limit: 50 });
-      setAnalyses(recent);
+      const pageData = await listAnalyses({ limit: 20 });
+      const items = pageData?.items ?? [];
+      setAnalyses(items);
+      const nextSelectedId = items[0]?.id ?? null;
       setSelectedId((prev) =>
-        prev && recent.some((item) => item.id === prev)
-          ? prev
-          : recent[0]?.id ?? null
+        prev && items.some((item) => item.id === prev) ? prev : nextSelectedId
       );
+      const targetId =
+        items.some((item) => item.id === nextSelectedId) ? nextSelectedId : null;
+      if (targetId) {
+        try {
+          const full = await getAnalysis(targetId);
+          setAnalyses((prev) =>
+            prev.map((item) => (item.id === full.id ? full : item))
+          );
+        } catch (detailErr) {
+          setSelectionError(
+            getErrorMessage(detailErr, "Failed to load selected analysis details.")
+          );
+        }
+      }
     } catch (err) {
       if (err?.response?.status !== 401) {
         setInitialError(
@@ -160,16 +174,27 @@ export function App() {
   }, []);
 
   const handleAnalysesLoaded = useCallback((items, replaceAll) => {
-    if (replaceAll) {
-      setAnalyses(items);
-      return;
-    }
-    setAnalyses((prev) => {
-      const byId = new Map(prev.map((item) => [item.id, item]));
-      for (const item of items) {
-        byId.set(item.id, item);
+    const mergeItem = (existing, incoming) => {
+      if (!existing) return incoming;
+      const incomingIsSummary =
+        incoming.agent_states === undefined &&
+        incoming.report === undefined &&
+        incoming.trace === undefined;
+      if (incomingIsSummary) {
+        return { ...existing, ...incoming };
       }
-      return Array.from(byId.values()).sort((a, b) =>
+      return incoming;
+    };
+
+    setAnalyses((prev) => {
+      const existingById = new Map(prev.map((item) => [item.id, item]));
+      if (replaceAll) {
+        return items.map((item) => mergeItem(existingById.get(item.id), item));
+      }
+      for (const item of items) {
+        existingById.set(item.id, mergeItem(existingById.get(item.id), item));
+      }
+      return Array.from(existingById.values()).sort((a, b) =>
         b.created_at.localeCompare(a.created_at)
       );
     });

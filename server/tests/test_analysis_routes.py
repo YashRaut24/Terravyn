@@ -35,16 +35,15 @@ class FakeCursor:
         return (2, str(val or ""))
 
     def sort(self, field: str | list[tuple[str, int]], direction: int = 1) -> "FakeCursor":
-        if isinstance(field, list):
-            sort_field, sort_dir = field[0]
-        else:
-            sort_field, sort_dir = field, direction
-        reverse = sort_dir < 0
-        self._docs = sorted(
-            self._docs,
-            key=lambda doc: self._sort_key(doc, sort_field),
-            reverse=reverse,
-        )
+        pairs = field if isinstance(field, list) else [(field, direction)]
+        docs = list(self._docs)
+        for sort_field, sort_dir in reversed(pairs):
+            docs = sorted(
+                docs,
+                key=lambda doc, f=sort_field: self._sort_key(doc, f),
+                reverse=sort_dir < 0,
+            )
+        self._docs = docs
         return self
 
     def limit(self, count: int) -> "FakeCursor":
@@ -211,11 +210,66 @@ class FakeCollection:
                     return deepcopy(doc)
         return None
 
-    def find(self, query: dict[str, object] | None = None) -> FakeCursor:
+    @classmethod
+    def _project_doc(
+        cls,
+        doc: dict[str, object],
+        projection: dict[str, int] | None,
+    ) -> dict[str, object]:
+        if not projection:
+            return deepcopy(doc)
+        include_paths = [path for path, flag in projection.items() if flag]
+        if not include_paths:
+            result = deepcopy(doc)
+            for path, flag in projection.items():
+                if not flag:
+                    result.pop(path, None)
+            return result
+
+        result: dict[str, object] = {}
+        if projection.get("_id", 1) != 0 and "_id" in doc:
+            result["_id"] = deepcopy(doc["_id"])
+        for path in include_paths:
+            parts = path.split(".")
+            cls._copy_projected_path(doc, result, parts)
+        return result
+
+    @classmethod
+    def _copy_projected_path(
+        cls,
+        src: object,
+        dst: dict[str, object],
+        parts: list[str],
+    ) -> None:
+        if not isinstance(src, dict) or not parts:
+            return
+        head = parts[0]
+        if head not in src:
+            return
+        if len(parts) == 1:
+            dst[head] = deepcopy(src[head])
+            return
+        val = src[head]
+        if isinstance(val, dict):
+            target_sub = dst.setdefault(head, {})
+            if isinstance(target_sub, dict):
+                cls._copy_projected_path(val, target_sub, parts[1:])
+        elif isinstance(val, list):
+            target_list = dst.setdefault(head, [{} for _ in val])
+            if isinstance(target_list, list):
+                for idx, elem in enumerate(val):
+                    if isinstance(elem, dict) and isinstance(target_list[idx], dict):
+                        cls._copy_projected_path(elem, target_list[idx], parts[1:])
+
+    def find(
+        self,
+        query: dict[str, object] | None = None,
+        projection: dict[str, int] | None = None,
+    ) -> FakeCursor:
         query = query or {}
         with self._lock:
             matches = [
-                deepcopy(doc)
+                self._project_doc(doc, projection)
                 for doc in self._docs
                 if self._matches(doc, query)
             ]
@@ -428,14 +482,43 @@ class AnalysisRoutesTests(unittest.TestCase):
 
         listed = self.client.get("/api/analyses")
         self.assertEqual(listed.status_code, 200)
+        listed_body = listed.json()
         self.assertEqual(
-            [item["id"] for item in listed.json()],
+            [item["id"] for item in listed_body["items"]],
             ["analysis-new", "analysis-old"],
         )
+        self.assertFalse(listed_body["has_more"])
+        self.assertIsNone(listed_body["next_cursor"])
+        for summary_item in listed_body["items"]:
+            self.assertNotIn("trace", summary_item)
+            self.assertNotIn("agent_states", summary_item)
+            self.assertNotIn("report", summary_item)
+            self.assertNotIn("plan", summary_item)
+
+        with patch("server.db.load_traces", side_effect=AssertionError("N+1 load_traces called!")):
+            page1 = self.client.get("/api/analyses?limit=1")
+            self.assertEqual(page1.status_code, 200)
+            page1_body = page1.json()
+            self.assertEqual([item["id"] for item in page1_body["items"]], ["analysis-new"])
+            self.assertTrue(page1_body["has_more"])
+            self.assertIsNotNone(page1_body["next_cursor"])
+
+            page2 = self.client.get(f"/api/analyses?limit=1&cursor={page1_body['next_cursor']}")
+            self.assertEqual(page2.status_code, 200)
+            page2_body = page2.json()
+            self.assertEqual([item["id"] for item in page2_body["items"]], ["analysis-old"])
+            self.assertFalse(page2_body["has_more"])
+            self.assertIsNone(page2_body["next_cursor"])
+
+        bad_cursor = self.client.get("/api/analyses?cursor=not-a-valid-cursor")
+        self.assertEqual(bad_cursor.status_code, 422)
 
         filtered = self.client.get("/api/analyses?status=approved&limit=1")
         self.assertEqual(filtered.status_code, 200)
-        self.assertEqual([item["id"] for item in filtered.json()], ["analysis-old"])
+        self.assertEqual(
+            [item["id"] for item in filtered.json()["items"]],
+            ["analysis-old"],
+        )
 
         missing = self.client.get("/api/analyses/does-not-exist")
         self.assertEqual(missing.status_code, 404)

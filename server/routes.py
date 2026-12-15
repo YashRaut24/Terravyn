@@ -28,7 +28,7 @@ from server.db import (
     TRACES_COLLECTION,
     database as default_database,
     get_database,
-    list_analyses_from_db,
+    list_analysis_summaries_from_db,
     load_analysis,
     load_stream_bootstrap_async,
     load_traces,
@@ -51,6 +51,7 @@ from server.rate_limit import (
 from server.web_tools import search_cache_context
 from server.schemas import (
     Analysis,
+    AnalysisListResponse,
     AnalysisStatus,
     ApproveAnalysisRequest,
     CreateAnalysisRequest,
@@ -427,20 +428,28 @@ def create_analysis(
     return analysis
 
 
-@router.get("", response_model=list[Analysis])
+@router.get("", response_model=AnalysisListResponse)
 def list_analyses(
     status_filter: AnalysisStatus | None = Query(default=None, alias="status"),
-    limit: int = Query(default=50, ge=1, le=200),
+    limit: int = Query(default=20, ge=1, le=100),
+    cursor: str | None = Query(default=None),
     current_user: UserPublic = Depends(get_current_user),
     db: Database = Depends(get_database),
-) -> list[Analysis]:
-    """List stored analyses owned by the current user, ordered newest first."""
-    return list_analyses_from_db(
-        db,
-        status_filter=status_filter,
-        limit=limit,
-        owner_id=current_user.id,
-    )
+) -> AnalysisListResponse:
+    """List paginated analysis summaries owned by the current user, newest first."""
+    try:
+        return list_analysis_summaries_from_db(
+            db,
+            status_filter=status_filter,
+            limit=limit,
+            cursor=cursor,
+            owner_id=current_user.id,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
 
 
 @router.get("/{analysis_id}", response_model=Analysis)

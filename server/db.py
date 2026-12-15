@@ -1,6 +1,8 @@
 import asyncio
+import base64
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
+import json
 import os
 from pathlib import Path
 
@@ -9,7 +11,14 @@ from fastapi import Request
 from pymongo import MongoClient, ReturnDocument
 from pymongo.database import Database
 
-from server.schemas import Analysis, AnalysisStatus, TraceEvent, TraceKind
+from server.schemas import (
+    Analysis,
+    AnalysisListResponse,
+    AnalysisStatus,
+    AnalysisSummary,
+    TraceEvent,
+    TraceKind,
+)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT_DIR / ".env")
@@ -42,10 +51,10 @@ def ensure_indexes(db: Database) -> None:
     """Create MongoDB indexes for analyses, traces, users, and sessions collections."""
     analyses = db[ANALYSES_COLLECTION]
     analyses.create_index([("id", 1)], unique=True)
-    analyses.create_index([("created_at", -1)])
-    analyses.create_index([("status", 1), ("created_at", -1)])
-    analyses.create_index([("owner_id", 1), ("created_at", -1)])
-    analyses.create_index([("owner_id", 1), ("status", 1), ("created_at", -1)])
+    analyses.create_index([("created_at", -1), ("id", -1)])
+    analyses.create_index([("status", 1), ("created_at", -1), ("id", -1)])
+    analyses.create_index([("owner_id", 1), ("created_at", -1), ("id", -1)])
+    analyses.create_index([("owner_id", 1), ("status", 1), ("created_at", -1), ("id", -1)])
 
     traces = db[TRACES_COLLECTION]
     traces.create_index([("analysis_id", 1), ("seq", 1)], unique=True)
@@ -162,13 +171,157 @@ def load_analysis(db: Database, analysis_id: str) -> Analysis | None:
     return analysis
 
 
+SUMMARY_PROJECTION: dict[str, int] = {
+    "_id": 0,
+    "id": 1,
+    "owner_id": 1,
+    "product": 1,
+    "price_band": 1,
+    "target_customer": 1,
+    "regions": 1,
+    "status": 1,
+    "error": 1,
+    "error_code": 1,
+    "approved_region": 1,
+    "approved_at": 1,
+    "created_at": 1,
+    "report.recommended_region": 1,
+    "comparison.recommended_region": 1,
+    "comparison.regions.region": 1,
+    "comparison.regions.overall_score": 1,
+}
+
+
+def encode_analysis_cursor(created_at: object, analysis_id: str) -> str:
+    """Encode a composite pagination cursor as URL-safe base64 JSON."""
+    created_str = (
+        created_at.isoformat()
+        if isinstance(created_at, datetime)
+        else str(created_at)
+    )
+    payload = json.dumps(
+        {"created_at": created_str, "id": analysis_id},
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return base64.urlsafe_b64encode(payload).decode("ascii")
+
+
+def decode_analysis_cursor(cursor: str) -> tuple[str, str]:
+    """Decode and validate an opaque analysis pagination cursor."""
+    try:
+        raw = base64.urlsafe_b64decode(cursor.encode("ascii"))
+        data = json.loads(raw.decode("utf-8"))
+        created_at = data["created_at"]
+        analysis_id = data["id"]
+        if (
+            not isinstance(created_at, str)
+            or not created_at
+            or not isinstance(analysis_id, str)
+            or not analysis_id
+        ):
+            raise ValueError("Invalid cursor fields")
+        datetime.fromisoformat(created_at)
+    except Exception as exc:
+        raise ValueError("Invalid pagination cursor") from exc
+    return created_at, analysis_id
+
+
+def _to_analysis_summary(doc: Mapping[str, object]) -> AnalysisSummary:
+    report = doc.get("report")
+    comparison = doc.get("comparison")
+    report_rec = (
+        report.get("recommended_region")
+        if isinstance(report, Mapping)
+        else None
+    )
+    comp_rec = (
+        comparison.get("recommended_region")
+        if isinstance(comparison, Mapping)
+        else None
+    )
+    recommended_region = doc.get("approved_region") or report_rec or comp_rec
+
+    recommended_score: float | None = None
+    if isinstance(recommended_region, str) and isinstance(comparison, Mapping):
+        comp_regions = comparison.get("regions")
+        if isinstance(comp_regions, list):
+            for row in comp_regions:
+                if isinstance(row, Mapping) and row.get("region") == recommended_region:
+                    raw_score = row.get("overall_score")
+                    if isinstance(raw_score, (int, float)):
+                        recommended_score = float(raw_score)
+                    break
+
+    return AnalysisSummary.model_validate(
+        {
+            "id": doc["id"],
+            "owner_id": doc.get("owner_id"),
+            "product": doc["product"],
+            "price_band": doc["price_band"],
+            "target_customer": doc["target_customer"],
+            "regions": doc["regions"],
+            "status": doc["status"],
+            "recommended_region": recommended_region,
+            "recommended_score": recommended_score,
+            "error": doc.get("error"),
+            "error_code": doc.get("error_code"),
+            "approved_region": doc.get("approved_region"),
+            "approved_at": doc.get("approved_at"),
+            "created_at": doc["created_at"],
+        }
+    )
+
+
+def list_analysis_summaries_from_db(
+    db: Database,
+    status_filter: AnalysisStatus | None = None,
+    limit: int = 20,
+    cursor: str | None = None,
+    owner_id: str | None = None,
+) -> AnalysisListResponse:
+    """List lightweight analysis summaries newest first with cursor pagination (no N+1 trace queries)."""
+    query: dict[str, object] = {}
+    if status_filter is not None:
+        query["status"] = status_filter
+    if owner_id is not None:
+        query["owner_id"] = owner_id
+
+    if cursor is not None:
+        cursor_created_at, cursor_id = decode_analysis_cursor(cursor)
+        query["$or"] = [
+            {"created_at": {"$lt": cursor_created_at}},
+            {"created_at": cursor_created_at, "id": {"$lt": cursor_id}},
+        ]
+
+    docs = list(
+        db[ANALYSES_COLLECTION]
+        .find(query, SUMMARY_PROJECTION)
+        .sort([("created_at", -1), ("id", -1)])
+        .limit(limit + 1)
+    )
+    has_more = len(docs) > limit
+    page_docs = docs[:limit]
+    items = [_to_analysis_summary(doc) for doc in page_docs]
+    next_cursor = (
+        encode_analysis_cursor(page_docs[-1]["created_at"], str(page_docs[-1]["id"]))
+        if has_more and page_docs
+        else None
+    )
+    return AnalysisListResponse(
+        items=items,
+        next_cursor=next_cursor,
+        has_more=has_more,
+    )
+
+
 def list_analyses_from_db(
     db: Database,
     status_filter: AnalysisStatus | None = None,
     limit: int = 50,
     owner_id: str | None = None,
+    include_traces: bool = False,
 ) -> list[Analysis]:
-    """List stored analyses newest first with hydrated trace events."""
+    """List stored analyses newest first, optionally hydrating trace events."""
     query: dict[str, object] = {}
     if status_filter is not None:
         query["status"] = status_filter
@@ -183,9 +336,10 @@ def list_analyses_from_db(
     analyses: list[Analysis] = []
     for doc in cursor:
         analysis = _deserialize_analysis(doc)
-        stored_traces = load_traces(db, analysis.id)
-        if stored_traces:
-            analysis.trace = stored_traces
+        if include_traces:
+            stored_traces = load_traces(db, analysis.id)
+            if stored_traces:
+                analysis.trace = stored_traces
         analyses.append(analysis)
     return analyses
 

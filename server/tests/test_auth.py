@@ -190,10 +190,10 @@ class AuthAndIsolationTests(unittest.TestCase):
         save_analysis(self.db, bob_seed)
 
         alice_list = self.client.get("/api/analyses", headers=alice_headers)
-        self.assertEqual([item["id"] for item in alice_list.json()], [alice_id])
+        self.assertEqual([item["id"] for item in alice_list.json()["items"]], [alice_id])
 
         bob_list = self.client.get("/api/analyses", headers=bob_headers)
-        self.assertEqual([item["id"] for item in bob_list.json()], ["bob-analysis-1"])
+        self.assertEqual([item["id"] for item in bob_list.json()["items"]], ["bob-analysis-1"])
 
         self.assertEqual(
             self.client.get(f"/api/analyses/{alice_id}", headers=bob_headers).status_code,

@@ -170,6 +170,29 @@ class Analysis(Schema):
     )
 
 
+class AnalysisSummary(Schema):
+    id: str
+    owner_id: str | None = None
+    product: str
+    price_band: str
+    target_customer: str
+    regions: list[str]
+    status: AnalysisStatus
+    recommended_region: str | None = None
+    recommended_score: float | None = None
+    error: str | None = None
+    error_code: str | None = None
+    approved_region: str | None = None
+    approved_at: datetime | None = None
+    created_at: datetime
+
+
+class AnalysisListResponse(Schema):
+    items: list[AnalysisSummary]
+    next_cursor: str | None = None
+    has_more: bool = False
+
+
 class CreateAnalysisRequest(Schema):
     product: str = Field(min_length=1, max_length=200)
     price_band: str = Field(min_length=1, max_length=80)

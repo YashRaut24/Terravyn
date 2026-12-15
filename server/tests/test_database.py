@@ -11,6 +11,7 @@ from server.db import (
     TRACES_COLLECTION,
     ensure_indexes,
     list_analyses_from_db,
+    list_analysis_summaries_from_db,
     load_analysis,
     load_traces,
     save_analysis,
@@ -49,7 +50,11 @@ class DatabasePersistenceTests(unittest.TestCase):
         traces_indexes = self.db[TRACES_COLLECTION].indexes
 
         self.assertIn(([("id", 1)], {"unique": True}), analyses_indexes)
-        self.assertIn(([("created_at", -1)], {}), analyses_indexes)
+        self.assertIn(([("created_at", -1), ("id", -1)], {}), analyses_indexes)
+        self.assertIn(
+            ([("owner_id", 1), ("created_at", -1), ("id", -1)], {}),
+            analyses_indexes,
+        )
         self.assertIn(([("analysis_id", 1), ("seq", 1)], {"unique": True}), traces_indexes)
         self.assertIn(([("analysis_id", 1), ("kind", 1), ("seq", 1)], {}), traces_indexes)
 
@@ -104,9 +109,18 @@ class DatabasePersistenceTests(unittest.TestCase):
         self.assertEqual([e.seq for e in loaded.trace], list(range(1, 13)))
         self.assertEqual(loaded.agent_states["North America"].findings[0].id, "f-1")
 
-        listed = list_analyses_from_db(self.db)
-        self.assertEqual(len(listed), 1)
-        self.assertEqual(len(listed[0].trace), 12)
+        with patch("server.db.load_traces", side_effect=AssertionError("Unexpected trace query")):
+            listed = list_analyses_from_db(self.db)
+            self.assertEqual(len(listed), 1)
+            self.assertEqual(listed[0].trace, [])
+
+            summary_page = list_analysis_summaries_from_db(self.db)
+            self.assertEqual(len(summary_page.items), 1)
+            self.assertEqual(summary_page.items[0].id, "db-analysis-1")
+            self.assertFalse(summary_page.has_more)
+
+        hydrated = list_analyses_from_db(self.db, include_traces=True)
+        self.assertEqual(len(hydrated[0].trace), 12)
 
     def test_save_trace_event_upserts_and_filters_by_kind_and_seq(self):
         first = TraceEvent(seq=1, kind="plan", stage="research_plan", summary="Initial")

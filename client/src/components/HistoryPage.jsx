@@ -22,15 +22,21 @@ function formatDate(iso) {
 function getTopScoreSummary(analysis) {
   const recommended =
     analysis.approved_region ||
+    analysis.recommended_region ||
     analysis.report?.recommended_region ||
     analysis.comparison?.recommended_region;
   if (!recommended) return null;
-  const score = analysis.region_scores?.[recommended]?.overall_score;
+  const score =
+    typeof analysis.recommended_score === "number"
+      ? analysis.recommended_score
+      : analysis.region_scores?.[recommended]?.overall_score;
   return {
     region: recommended,
     score: typeof score === "number" ? score.toFixed(1) : null,
   };
 }
+
+const HISTORY_PAGE_SIZE = 20;
 
 export function HistoryPage({
   analyses,
@@ -41,6 +47,9 @@ export function HistoryPage({
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [hasMore, setHasMore] = useState(false);
   const [openingId, setOpeningId] = useState(null);
   const [error, setError] = useState(null);
 
@@ -49,13 +58,40 @@ export function HistoryPage({
     setError(null);
     try {
       const params =
-        nextStatus === "all" ? { limit: 50 } : { status: nextStatus, limit: 50 };
-      const items = await listAnalyses(params);
+        nextStatus === "all"
+          ? { limit: HISTORY_PAGE_SIZE }
+          : { status: nextStatus, limit: HISTORY_PAGE_SIZE };
+      const page = await listAnalyses(params);
+      const items = page?.items ?? [];
+      setNextCursor(page?.next_cursor ?? null);
+      setHasMore(Boolean(page?.has_more));
       onAnalysesLoaded(items, nextStatus === "all");
     } catch (err) {
       setError(getErrorMessage(err, "Failed to load analysis history."));
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function loadMoreHistory() {
+    if (!hasMore || !nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const params = {
+        limit: HISTORY_PAGE_SIZE,
+        cursor: nextCursor,
+        ...(statusFilter !== "all" ? { status: statusFilter } : {}),
+      };
+      const page = await listAnalyses(params);
+      const items = page?.items ?? [];
+      setNextCursor(page?.next_cursor ?? null);
+      setHasMore(Boolean(page?.has_more));
+      onAnalysesLoaded(items, false);
+    } catch (err) {
+      setError(getErrorMessage(err, "Failed to load more analyses."));
+    } finally {
+      setLoadingMore(false);
     }
   }
 
@@ -183,53 +219,67 @@ export function HistoryPage({
           </p>
         )
       ) : (
-        <ul className="history-list">
-          {visibleAnalyses.map((item) => {
-            const top = getTopScoreSummary(item);
-            const isSelected = item.id === selectedId;
-            return (
-              <li
-                key={item.id}
-                className={`history-card ${isSelected ? "history-card--active" : ""}`}
-              >
-                <div className="history-card-main">
-                  <div className="history-card-title-row">
-                    <strong>{item.product}</strong>
-                    <span className={`badge badge--${item.status}`}>
-                      {item.status}
-                    </span>
-                  </div>
-                  <p className="analysis-meta">
-                    {item.price_band} · {item.target_customer} ·{" "}
-                    {item.regions.join(", ")}
-                  </p>
-                  <div className="history-card-meta">
-                    <span>Created: {formatDate(item.created_at)}</span>
-                    {item.approved_at && (
-                      <span>Approved: {formatDate(item.approved_at)}</span>
-                    )}
-                    {top && (
-                      <span>
-                        {item.approved_region ? "Approved" : "Recommended"}:{" "}
-                        <strong>{top.region}</strong>
-                        {top.score !== null ? ` (${top.score}/100)` : ""}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => void handleOpen(item.id)}
-                  disabled={openingId === item.id}
+        <>
+          <ul className="history-list">
+            {visibleAnalyses.map((item) => {
+              const top = getTopScoreSummary(item);
+              const isSelected = item.id === selectedId;
+              return (
+                <li
+                  key={item.id}
+                  className={`history-card ${isSelected ? "history-card--active" : ""}`}
                 >
-                  {openingId === item.id ? "Opening..." : "Open Analysis"}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+                  <div className="history-card-main">
+                    <div className="history-card-title-row">
+                      <strong>{item.product}</strong>
+                      <span className={`badge badge--${item.status}`}>
+                        {item.status}
+                      </span>
+                    </div>
+                    <p className="analysis-meta">
+                      {item.price_band} · {item.target_customer} ·{" "}
+                      {item.regions.join(", ")}
+                    </p>
+                    <div className="history-card-meta">
+                      <span>Created: {formatDate(item.created_at)}</span>
+                      {item.approved_at && (
+                        <span>Approved: {formatDate(item.approved_at)}</span>
+                      )}
+                      {top && (
+                        <span>
+                          {item.approved_region ? "Approved" : "Recommended"}:{" "}
+                          <strong>{top.region}</strong>
+                          {top.score !== null ? ` (${top.score}/100)` : ""}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => void handleOpen(item.id)}
+                    disabled={openingId === item.id}
+                  >
+                    {openingId === item.id ? "Opening..." : "Open Analysis"}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {hasMore && (
+            <div className="form-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => void loadMoreHistory()}
+                disabled={loadingMore}
+              >
+                {loadingMore ? "Loading more..." : "Load More Analyses"}
+              </button>
+            </div>
+          )}
+        </>
       )}
     </section>
   );
