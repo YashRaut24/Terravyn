@@ -223,6 +223,158 @@ class AgentRetryTests(unittest.TestCase):
             any(call.kwargs.get("tool_choice") == "none" for call in request_calls)
         )
 
+    @patch.dict(os.environ, {"GROQ_API_KEY": "test-key", "GROQ_MODEL": "test-model"})
+    @patch("server.agent.write_plan")
+    @patch("server.agent.score_region")
+    @patch("server.agent.Groq")
+    def test_custom_region_and_invalid_tool_args_do_not_trigger_repeated_failure_stop(
+        self,
+        groq_factory,
+        score_region_mock,
+        write_plan_mock,
+    ):
+        plan = {
+            "regions": [
+                {
+                    "region": "Latin America",
+                    "questions": [
+                        {"topic": topic, "question": f"Research {topic} in Latin America"}
+                        for topic in ("demand", "competitors", "regulations", "distribution")
+                    ],
+                }
+            ]
+        }
+
+        def completion(content=None, tool_calls=None):
+            message = SimpleNamespace(content=content, tool_calls=tool_calls)
+            message.model_dump = Mock(
+                return_value={
+                    "role": "assistant",
+                    "tool_calls": [
+                        {
+                            "id": item.id,
+                            "type": "function",
+                            "function": {
+                                "name": item.function.name,
+                                "arguments": item.function.arguments,
+                            },
+                        }
+                        for item in (tool_calls or [])
+                    ],
+                }
+            )
+            return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+        mock_tool_calls = [
+            SimpleNamespace(
+                id="call-demo",
+                function=SimpleNamespace(
+                    name="query_demographics",
+                    arguments=json.dumps({"region": "Latin America"}),
+                ),
+            ),
+            SimpleNamespace(
+                id="call-comp",
+                function=SimpleNamespace(
+                    name="get_competitors",
+                    arguments=json.dumps({"region": "Latin America"}),
+                ),
+            ),
+            SimpleNamespace(
+                id="call-bad-1",
+                function=SimpleNamespace(
+                    name="web_search",
+                    arguments=json.dumps({"query": "", "max_results": 5}),
+                ),
+            ),
+            SimpleNamespace(
+                id="call-bad-2",
+                function=SimpleNamespace(
+                    name="check_regulations",
+                    arguments=json.dumps({"region": "Latin America", "topic": "invalid"}),
+                ),
+            ),
+        ]
+        strong = json.dumps(
+            {
+                "claim": "Urban demand in Latin America is expanding.",
+                "evidence": "Regional retail benchmarks.",
+                "source_url": "https://example.com/latam",
+                "confidence": "medium",
+                "open_gaps": [],
+            }
+        )
+        client = groq_factory.return_value
+        client.chat.completions.create.side_effect = [
+            completion(json.dumps(plan)),
+            completion(tool_calls=mock_tool_calls),
+            completion(strong),
+            completion(strong),
+            completion(strong),
+            completion(strong),
+        ]
+        score_region_mock.return_value = RegionScore(
+            region="Latin America",
+            overall_score=74.0,
+            summary="LatAm summary",
+            topic_scores={
+                topic: TopicScore(
+                    topic=topic,
+                    score=74.0,
+                    weight=weight,
+                    weighted_score=round(74.0 * weight, 2),
+                    rationale="Rationale",
+                    finding_ids=[],
+                )
+                for topic, weight in (
+                    ("demand", 0.35),
+                    ("competitors", 0.25),
+                    ("regulations", 0.20),
+                    ("distribution", 0.20),
+                )
+            },
+        )
+        write_plan_mock.return_value = MarketEntryPlan(
+            executive_summary="Latin America is viable.",
+            recommended_region="Latin America",
+            key_claims=[],
+            region_plans=[
+                RegionEntryPlan(
+                    region="Latin America",
+                    rank=1,
+                    overall_score=74.0,
+                    recommendation="Enter LatAm.",
+                )
+            ],
+            markdown="# Report",
+        )
+
+        from server.agent import run_analysis
+
+        result = run_analysis(
+            Analysis(
+                product="Reusable bottle",
+                price_band="mid-range",
+                target_customer="commuters",
+                regions=["Latin America"],
+            )
+        )
+
+        state = result.agent_states["Latin America"]
+        self.assertEqual(state.status, "completed")
+        self.assertEqual(len(state.findings), 4)
+        self.assertFalse(
+            any(
+                e.stage == "stop_rule"
+                and e.details.get("reason") == "repeated tool failure"
+                for e in result.trace
+            )
+        )
+        self.assertEqual(
+            [e.stage for e in result.trace if e.stage in {"tool_result", "tool_error"}],
+            ["tool_result", "tool_result", "tool_error", "tool_error"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -21,9 +21,21 @@ class QueryDemographicsTests(unittest.TestCase):
         self.assertEqual(result["gdp_per_capita_usd"], 3000)
         self.assertEqual(result["data_status"], "synthetic_mock")
 
-    def test_input_rejects_unknown_region_and_extra_fields(self):
+    def test_custom_region_returns_unavailable_notice_and_rejects_blank_or_extra(self):
+        custom = query_demographics(QueryDemographicsInput(region="Latin America"))
+        self.assertEqual(custom["region"], "Latin America")
+        self.assertEqual(custom["data_status"], "unavailable")
+        self.assertIsNone(custom["demographics"])
+        self.assertIn("web_search", custom["notice"])
+
+        case_insensitive = query_demographics(
+            QueryDemographicsInput(region="south asia")
+        )
+        self.assertEqual(case_insensitive["region"], "South Asia")
+        self.assertEqual(case_insensitive["data_status"], "synthetic_mock")
+
         with self.assertRaises(ValidationError):
-            QueryDemographicsInput(region="Unknown Region")
+            QueryDemographicsInput(region="   ")
 
         with self.assertRaises(ValidationError):
             QueryDemographicsInput(region="South Asia", country="India")
@@ -44,9 +56,15 @@ class GetCompetitorsTests(unittest.TestCase):
         self.assertEqual(result["data_status"], "synthetic_mock")
         self.assertIn("fictional placeholders", result["notice"])
 
-    def test_input_rejects_unknown_region_and_extra_fields(self):
+    def test_custom_region_returns_empty_list_and_rejects_blank_or_extra(self):
+        custom = get_competitors(GetCompetitorsInput(region="Latin America"))
+        self.assertEqual(custom["region"], "Latin America")
+        self.assertEqual(custom["data_status"], "unavailable")
+        self.assertEqual(custom["competitors"], [])
+        self.assertIn("fictional placeholders", custom["notice"])
+
         with self.assertRaises(ValidationError):
-            GetCompetitorsInput(region="Unknown Region")
+            GetCompetitorsInput(region="   ")
 
         with self.assertRaises(ValidationError):
             GetCompetitorsInput(region="North America", limit=1)
@@ -75,9 +93,15 @@ class CheckRegulationsTests(unittest.TestCase):
         self.assertEqual(len(result["checks"]), 1)
         self.assertEqual(result["checks"][0]["topic"], "consumer_privacy")
 
-    def test_input_rejects_unknown_region_topic_and_extra_fields(self):
+    def test_custom_region_returns_empty_checks_and_rejects_blank_topic_or_extra(self):
+        custom = check_regulations(CheckRegulationsInput(region="Latin America"))
+        self.assertEqual(custom["region"], "Latin America")
+        self.assertEqual(custom["data_status"], "unavailable")
+        self.assertEqual(custom["checks"], [])
+        self.assertIn("not legal advice", custom["notice"])
+
         with self.assertRaises(ValidationError):
-            CheckRegulationsInput(region="Unknown Region")
+            CheckRegulationsInput(region="   ")
 
         with self.assertRaises(ValidationError):
             CheckRegulationsInput(region="South Asia", topic="tax")

@@ -233,6 +233,10 @@ export function AnalysisForm({ onCreated }) {
               Add Region
             </button>
           </div>
+          <p className="muted-text">
+            Preset regions include built-in sample datasets; custom regions are
+            researched via live web search.
+          </p>
         </div>
       </div>
 

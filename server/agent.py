@@ -73,6 +73,8 @@ def is_weak_observation(observation: Observation) -> bool:
 def has_empty_tool_result(result: object) -> bool:
     if not isinstance(result, dict):
         return False
+    if result.get("data_status") == "unavailable":
+        return False
     return any(
         key in result and result[key] == []
         for key in ("results", "competitors", "checks")
@@ -543,7 +545,19 @@ def run_analysis(
 
                 empty_tool_result_seen = False
                 for tool_call in message.tool_calls:
-                    arguments = json.loads(tool_call.function.arguments)
+                    raw_arguments = tool_call.function.arguments
+                    parsed_arguments: object = None
+                    json_error: json.JSONDecodeError | None = None
+                    try:
+                        parsed_arguments = json.loads(raw_arguments)
+                    except (TypeError, json.JSONDecodeError) as exc:
+                        json_error = (
+                            exc
+                            if isinstance(exc, json.JSONDecodeError)
+                            else json.JSONDecodeError(str(exc), str(raw_arguments), 0)
+                        )
+                        parsed_arguments = {"raw": str(raw_arguments)}
+
                     with analysis_lock:
                         next_call_num = state.tool_calls + 1
                         record_trace(
@@ -554,14 +568,27 @@ def run_analysis(
                             topic=question.topic,
                             details={
                                 "tool": tool_call.function.name,
-                                "arguments": arguments,
+                                "arguments": parsed_arguments,
                                 "tool_call_number": next_call_num,
                             },
                         )
 
                     try:
-                        result = router.dispatch(tool_call.function.name, arguments)
+                        if json_error is not None:
+                            raise json_error
+                        result = router.dispatch(tool_call.function.name, parsed_arguments)
                         consecutive_tool_failures = 0
+
+                    except (ValidationError, KeyError, TypeError, json.JSONDecodeError) as exc:
+                        # Recoverably inform the model about invalid/unsupported tool arguments
+                        # without counting against repeated external service failures.
+                        result = {
+                            "error": f"Invalid tool call for {tool_call.function.name}: {exc}",
+                            "tool": tool_call.function.name,
+                            "next_step": (
+                                "Use web_search with valid arguments or pick a supported tool."
+                            ),
+                        }
 
                     except httpx.HTTPStatusError as exc:
                         if (
@@ -582,7 +609,9 @@ def run_analysis(
                         else:
                             result = {
                                 "error": "The website blocked automated page retrieval with HTTP 403.",
-                                "url": arguments.get("url"),
+                                "url": parsed_arguments.get("url")
+                                if isinstance(parsed_arguments, dict)
+                                else None,
                                 "next_step": (
                                     "Do not retry this URL. Use web_search to find another accessible "
                                     "source, or record an evidence gap."
@@ -604,7 +633,9 @@ def run_analysis(
                         if str(exc) == "Page response exceeds the 1 MB size limit":
                             result = {
                                 "error": str(exc),
-                                "url": arguments.get("url"),
+                                "url": parsed_arguments.get("url")
+                                if isinstance(parsed_arguments, dict)
+                                else None,
                                 "next_step": (
                                     "The page is too large to fetch. Do not retry this URL. "
                                     "Use web_search to find a smaller accessible source, "

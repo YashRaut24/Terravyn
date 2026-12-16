@@ -93,19 +93,28 @@ def create_default_router() -> ToolRouter:
     router = ToolRouter()
     router.register(
         "query_demographics",
-        "Look up synthetic demographic indicators for a supported region.",
+        (
+            "Look up synthetic demographic indicators (seeded for North America, "
+            "Western Europe, South Asia, Southeast Asia; returns unavailable for custom regions)."
+        ),
         QueryDemographicsInput,
         query_demographics,
     )
     router.register(
         "get_competitors",
-        "Return fictional competitor examples for a supported region.",
+        (
+            "Return fictional competitor examples (seeded for North America, "
+            "Western Europe, South Asia, Southeast Asia; returns empty for custom regions)."
+        ),
         GetCompetitorsInput,
         get_competitors,
     )
     router.register(
         "check_regulations",
-        "Return generic regulation research checks for a region and optional topic.",
+        (
+            "Return generic regulation research checks for a region and optional topic "
+            "(seeded for the 4 preset regions; returns empty for custom regions)."
+        ),
         CheckRegulationsInput,
         check_regulations,
     )
