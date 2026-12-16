@@ -580,14 +580,18 @@ def run_analysis(
                         consecutive_tool_failures = 0
 
                     except (ValidationError, KeyError, TypeError, json.JSONDecodeError) as exc:
-                        # Recoverably inform the model about invalid/unsupported tool arguments
-                        # without counting against repeated external service failures.
+                        # Recoverably inform the model about malformed or invalid tool
+                        # arguments without counting against repeated service failures.
+                        next_step = (
+                            "Malformed JSON in tool arguments. Provide valid JSON object "
+                            "arguments for the tool call and retry."
+                            if isinstance(exc, json.JSONDecodeError)
+                            else "Provide valid JSON object arguments for a supported tool and retry."
+                        )
                         result = {
                             "error": f"Invalid tool call for {tool_call.function.name}: {exc}",
                             "tool": tool_call.function.name,
-                            "next_step": (
-                                "Use web_search with valid arguments or pick a supported tool."
-                            ),
+                            "next_step": next_step,
                         }
 
                     except httpx.HTTPStatusError as exc:

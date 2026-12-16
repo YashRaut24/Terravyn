@@ -604,8 +604,18 @@ class AnalysisRoutesTests(unittest.TestCase):
         )
         save_analysis(self.db, analysis)
 
+        subscribed = threading.Event()
+        original_subscribe = self.broker.subscribe
+
+        def spy_subscribe(analysis_id: str, loop):
+            queue = original_subscribe(analysis_id, loop)
+            if analysis_id == analysis.id:
+                subscribed.set()
+            return queue
+
         def publish_updates() -> None:
-            time.sleep(0.05)
+            subscribed.wait(timeout=2.0)
+            time.sleep(0.02)
             analysis.status = "running"
             save_analysis(self.db, analysis)
             self.broker.publish(
@@ -613,7 +623,7 @@ class AnalysisRoutesTests(unittest.TestCase):
                 "region_started",
                 {"id": analysis.id, "status": "running", "region": "North America"},
             )
-            time.sleep(0.05)
+            time.sleep(0.02)
             analysis.status = "awaiting_approval"
             save_analysis(self.db, analysis)
             self.broker.publish(
@@ -622,14 +632,15 @@ class AnalysisRoutesTests(unittest.TestCase):
                 {"id": analysis.id, "status": "awaiting_approval"},
             )
 
-        worker = threading.Thread(target=publish_updates, daemon=True)
-        worker.start()
+        with patch.object(self.broker, "subscribe", side_effect=spy_subscribe):
+            worker = threading.Thread(target=publish_updates, daemon=True)
+            worker.start()
 
-        with self.client.stream("GET", "/api/analyses/analysis-live/stream") as response:
-            self.assertEqual(response.status_code, 200)
-            payload = "".join(response.iter_text())
+            with self.client.stream("GET", "/api/analyses/analysis-live/stream") as response:
+                self.assertEqual(response.status_code, 200)
+                payload = "".join(response.iter_text())
 
-        worker.join(timeout=2)
+            worker.join(timeout=2)
         frames = _parse_sse_frames(payload)
         self.assertEqual(
             [name for name, _ in frames],

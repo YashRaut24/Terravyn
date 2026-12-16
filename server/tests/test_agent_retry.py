@@ -375,6 +375,159 @@ class AgentRetryTests(unittest.TestCase):
             ["tool_result", "tool_result", "tool_error", "tool_error"],
         )
 
+    @patch.dict(os.environ, {"GROQ_API_KEY": "test-key", "GROQ_MODEL": "test-model"})
+    @patch("server.agent.write_plan")
+    @patch("server.agent.score_region")
+    @patch("server.agent.create_default_router")
+    @patch("server.agent.Groq")
+    def test_malformed_json_tool_arguments_ask_model_to_retry_without_crashing(
+        self,
+        groq_factory,
+        router_factory,
+        score_region_mock,
+        write_plan_mock,
+    ):
+        plan = {
+            "regions": [
+                {
+                    "region": "North America",
+                    "questions": [
+                        {"topic": topic, "question": f"Research {topic}"}
+                        for topic in ("demand", "competitors", "regulations", "distribution")
+                    ],
+                }
+            ]
+        }
+
+        def completion(content=None, tool_calls=None):
+            message = SimpleNamespace(content=content, tool_calls=tool_calls)
+            message.model_dump = Mock(
+                return_value={
+                    "role": "assistant",
+                    "tool_calls": [
+                        {
+                            "id": item.id,
+                            "type": "function",
+                            "function": {
+                                "name": item.function.name,
+                                "arguments": item.function.arguments,
+                            },
+                        }
+                        for item in (tool_calls or [])
+                    ],
+                }
+            )
+            return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+        malformed_call = SimpleNamespace(
+            id="call-bad-json",
+            function=SimpleNamespace(
+                name="web_search",
+                arguments='{"query": "bottle demand", ',
+            ),
+        )
+        recovered_call = SimpleNamespace(
+            id="call-good-json",
+            function=SimpleNamespace(
+                name="web_search",
+                arguments=json.dumps({"query": "bottle demand", "max_results": 1}),
+            ),
+        )
+        strong = json.dumps(
+            {
+                "claim": "Steady demand for reusable bottles.",
+                "evidence": "Verified market study.",
+                "source_url": "https://example.com/study",
+                "confidence": "high",
+                "open_gaps": [],
+            }
+        )
+
+        client = groq_factory.return_value
+        client.chat.completions.create.side_effect = [
+            completion(json.dumps(plan)),
+            completion(tool_calls=[malformed_call]),
+            completion(tool_calls=[recovered_call]),
+            completion(strong),
+            completion(strong),
+            completion(strong),
+            completion(strong),
+        ]
+        router_factory.return_value.list_tools.return_value = []
+        router_factory.return_value.dispatch.return_value = {
+            "query": "bottle demand",
+            "results": [{"title": "Study", "snippet": "Growing", "url": "https://example.com/study"}],
+        }
+        score_region_mock.return_value = RegionScore(
+            region="North America",
+            overall_score=80.0,
+            summary="Summary",
+            topic_scores={
+                topic: TopicScore(
+                    topic=topic,
+                    score=80.0,
+                    weight=weight,
+                    weighted_score=round(80.0 * weight, 2),
+                    rationale="Rationale",
+                    finding_ids=[],
+                )
+                for topic, weight in (
+                    ("demand", 0.35),
+                    ("competitors", 0.25),
+                    ("regulations", 0.20),
+                    ("distribution", 0.20),
+                )
+            },
+        )
+        write_plan_mock.return_value = MarketEntryPlan(
+            executive_summary="Ready for entry.",
+            recommended_region="North America",
+            key_claims=[],
+            region_plans=[
+                RegionEntryPlan(
+                    region="North America",
+                    rank=1,
+                    overall_score=80.0,
+                    recommendation="Proceed.",
+                )
+            ],
+            markdown="# Report",
+        )
+
+        from server.agent import run_analysis
+
+        result = run_analysis(
+            Analysis(
+                product="Reusable bottle",
+                price_band="mid-range",
+                target_customer="commuters",
+                regions=["North America"],
+            )
+        )
+
+        self.assertEqual(result.status, "awaiting_approval")
+        self.assertEqual(result.agent_states["North America"].status, "completed")
+        self.assertEqual(len(result.agent_states["North America"].findings), 4)
+
+        last_question_one_messages = client.chat.completions.create.call_args_list[3].kwargs[
+            "messages"
+        ]
+        tool_messages = [
+            msg
+            for msg in last_question_one_messages
+            if msg.get("role") == "tool" and msg.get("tool_call_id") == "call-bad-json"
+        ]
+        self.assertEqual(len(tool_messages), 1)
+        tool_payload = json.loads(tool_messages[0]["content"])
+        self.assertIn("Invalid tool call for web_search", tool_payload["error"])
+        self.assertIn("valid JSON object arguments", tool_payload["next_step"])
+        self.assertTrue(
+            any(
+                e.stage == "tool_error" and e.details.get("tool") == "web_search"
+                for e in result.trace
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
