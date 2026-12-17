@@ -132,12 +132,21 @@ def has_enough_evidence(
 ProgressCallback = Callable[[str, Analysis, dict[str, object]], None]
 
 
+class AnalysisCancelledError(Exception):
+    """Raised internally when a running analysis is cancelled by the user."""
+
+
 def run_analysis(
     analysis: Analysis,
     on_progress: ProgressCallback | None = None,
+    should_cancel: Callable[[], bool] | None = None,
 ) -> Analysis:
     """Plan research, run tools, record findings, and return the updated analysis."""
     analysis_lock = threading.RLock()
+
+    def check_cancelled() -> None:
+        if should_cancel is not None and should_cancel():
+            raise AnalysisCancelledError("Analysis cancelled by user.")
 
     def emit(event: str, **payload: object) -> None:
         if on_progress is not None:
@@ -185,6 +194,7 @@ def run_analysis(
 
     client = Groq(api_key=api_key)
     router = create_default_router()
+    check_cancelled()
     analysis.status = "running"
 
     if analysis.plan is not None:
@@ -262,6 +272,7 @@ def run_analysis(
     }
 
     def process_region(region_plan: RegionPlan) -> None:
+        check_cancelled()
         with analysis_lock:
             state = analysis.agent_states.get(region_plan.region)
             already_scored = (
@@ -273,6 +284,7 @@ def run_analysis(
         if state is not None and state.status in {"completed", "failed"}:
             if already_scored:
                 return
+            check_cancelled()
             region_score = score_region(
                 analysis,
                 state,
@@ -340,6 +352,7 @@ def run_analysis(
             region_plan.questions[start_index:],
             start=start_index,
         ):
+            check_cancelled()
             with analysis_lock:
                 if state.tool_calls >= MAX_TOOL_CALLS_PER_REGION:
                     stop_region = True
@@ -387,6 +400,7 @@ def run_analysis(
             ]
 
             while True:
+                check_cancelled()
                 response = client.chat.completions.create(
                     model=model,
                     messages=messages,
@@ -545,6 +559,7 @@ def run_analysis(
 
                 empty_tool_result_seen = False
                 for tool_call in message.tool_calls:
+                    check_cancelled()
                     raw_arguments = tool_call.function.arguments
                     parsed_arguments: object = None
                     json_error: json.JSONDecodeError | None = None
@@ -827,6 +842,7 @@ def run_analysis(
                     },
                 )
 
+        check_cancelled()
         region_score = score_region(
             analysis,
             state,
@@ -886,6 +902,7 @@ def run_analysis(
             if rp.region in analysis.region_scores
         }
 
+    check_cancelled()
     analysis.comparison = compare_regions(analysis)
     record_trace(
         "decision",
@@ -900,6 +917,7 @@ def run_analysis(
             "leader_margin": analysis.comparison.leader_margin,
         },
     )
+    check_cancelled()
     analysis.report = apply_source_rule(
         write_plan(
             analysis,

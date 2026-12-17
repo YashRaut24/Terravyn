@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { getAnalysis, listAnalyses } from "../api/client";
+import {
+  cancelAnalysis,
+  deleteAnalysis,
+  getAnalysis,
+  listAnalyses,
+} from "../api/client";
 import { getErrorMessage } from "../utils/errors";
 
 const STATUS_OPTIONS = [
   "all",
   "awaiting_approval",
   "approved",
+  "rejected",
+  "cancelled",
   "running",
   "pending",
   "failed",
@@ -43,6 +50,8 @@ export function HistoryPage({
   selectedId,
   onAnalysesLoaded,
   onSelectAnalysis,
+  onAnalysisUpdated,
+  onAnalysisDeleted,
 }) {
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
@@ -51,6 +60,8 @@ export function HistoryPage({
   const [nextCursor, setNextCursor] = useState(null);
   const [hasMore, setHasMore] = useState(false);
   const [openingId, setOpeningId] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [error, setError] = useState(null);
 
   async function refreshHistory(nextStatus = statusFilter) {
@@ -130,6 +141,37 @@ export function HistoryPage({
       }
     } finally {
       setOpeningId(null);
+    }
+  }
+
+  async function handleCancel(analysisId) {
+    setBusyId(analysisId);
+    setError(null);
+    try {
+      const updated = await cancelAnalysis(analysisId);
+      if (onAnalysisUpdated) {
+        onAnalysisUpdated(updated);
+      }
+    } catch (err) {
+      setError(getErrorMessage(err, "Failed to cancel active run."));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleDelete(analysisId) {
+    setBusyId(analysisId);
+    setError(null);
+    try {
+      await deleteAnalysis(analysisId);
+      setConfirmDeleteId(null);
+      if (onAnalysisDeleted) {
+        onAnalysisDeleted(analysisId);
+      }
+    } catch (err) {
+      setError(getErrorMessage(err, "Failed to delete analysis."));
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -255,14 +297,54 @@ export function HistoryPage({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    onClick={() => void handleOpen(item.id)}
-                    disabled={openingId === item.id}
-                  >
-                    {openingId === item.id ? "Opening..." : "Open Analysis"}
-                  </button>
+                  <div className="history-card-actions">
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={() => void handleOpen(item.id)}
+                      disabled={openingId === item.id || busyId === item.id}
+                    >
+                      {openingId === item.id ? "Opening..." : "Open Analysis"}
+                    </button>
+                    {item.status === "pending" || item.status === "running" ? (
+                      <button
+                        type="button"
+                        className="btn-danger btn-sm"
+                        onClick={() => void handleCancel(item.id)}
+                        disabled={busyId === item.id}
+                      >
+                        {busyId === item.id ? "Cancelling..." : "Cancel"}
+                      </button>
+                    ) : confirmDeleteId === item.id ? (
+                      <div className="inline-confirm">
+                        <button
+                          type="button"
+                          className="btn-danger btn-sm"
+                          onClick={() => void handleDelete(item.id)}
+                          disabled={busyId === item.id}
+                        >
+                          {busyId === item.id ? "Deleting..." : "Confirm"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          onClick={() => setConfirmDeleteId(null)}
+                          disabled={busyId === item.id}
+                        >
+                          Keep
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm"
+                        onClick={() => setConfirmDeleteId(item.id)}
+                        disabled={busyId === item.id}
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </div>
                 </li>
               );
             })}

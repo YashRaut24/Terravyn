@@ -139,10 +139,45 @@ export async function approveAnalysis(analysisId, payload) {
   return data;
 }
 
-export async function runWhatIfPricing(analysisId, priceBand) {
+export async function rejectAnalysis(analysisId, payload) {
+  const { data } = await apiClient.post(
+    `/api/analyses/${encodeURIComponent(analysisId)}/reject`,
+    payload ?? {}
+  );
+  return data;
+}
+
+export async function cancelAnalysis(analysisId) {
+  const { data } = await apiClient.post(
+    `/api/analyses/${encodeURIComponent(analysisId)}/cancel`
+  );
+  return data;
+}
+
+export async function rerunAnalysis(analysisId, feedback) {
+  const { data } = await apiClient.post(
+    `/api/analyses/${encodeURIComponent(analysisId)}/rerun`,
+    { feedback }
+  );
+  return data;
+}
+
+export async function deleteAnalysis(analysisId) {
+  const { data } = await apiClient.delete(
+    `/api/analyses/${encodeURIComponent(analysisId)}`
+  );
+  return data;
+}
+
+export async function runWhatIfPricing(analysisId, priceBand, options = {}) {
   const { data } = await apiClient.post(
     `/api/analyses/${encodeURIComponent(analysisId)}/what-if`,
-    { price_band: priceBand }
+    {
+      price_band: priceBand,
+      re_research: options.reResearch ?? true,
+      regenerate_report: options.regenerateReport ?? true,
+      save: options.save ?? false,
+    }
   );
   return data;
 }

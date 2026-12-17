@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
+import inspect
 import json
 import logging
 import os
@@ -21,11 +22,13 @@ import httpx
 from pydantic import ValidationError
 from pymongo.database import Database
 
-from server.agent import run_analysis
+from server.agent import AnalysisCancelledError, run_analysis
 from server.auth import get_current_user
 from server.db import (
     ANALYSES_COLLECTION,
+    ANALYSIS_JOBS_COLLECTION,
     TRACES_COLLECTION,
+    delete_analysis_from_db,
     get_database,
     list_analysis_summaries_from_db,
     load_analysis,
@@ -54,15 +57,23 @@ from server.schemas import (
     AnalysisStatus,
     ApproveAnalysisRequest,
     CreateAnalysisRequest,
+    RejectAnalysisRequest,
+    RerunAnalysisRequest,
     TraceEvent,
     TraceKind,
     UserPublic,
     WhatIfPriceRequest,
     WhatIfResponse,
 )
-from server.scoring import rescore_for_price_band
+from server.scoring import simulate_what_if_pricing
 
-TERMINAL_RUN_STATUSES = {"awaiting_approval", "approved", "failed"}
+TERMINAL_RUN_STATUSES = {
+    "awaiting_approval",
+    "approved",
+    "rejected",
+    "cancelled",
+    "failed",
+}
 logger = logging.getLogger(__name__)
 
 
@@ -286,8 +297,8 @@ def execute_analysis(
     """Run or resume an analysis while persisting checkpoints and publishing progress."""
     with _execution_semaphore:
         analysis = load_analysis(db, analysis_id)
-        if analysis is None:
-            return None
+        if analysis is None or analysis.status == "cancelled":
+            return analysis
 
         analysis.status = "running"
         analysis.error = None
@@ -300,11 +311,17 @@ def execute_analysis(
             db=db,
         )
 
+        def is_cancelled() -> bool:
+            latest = load_analysis(db, analysis_id)
+            return latest is not None and latest.status == "cancelled"
+
         def on_progress(
             event_name: str,
             updated_analysis: Analysis,
             payload: dict[str, object],
         ) -> None:
+            if is_cancelled():
+                return
             seq = payload.get("seq")
             if isinstance(seq, int) and updated_analysis.trace:
                 matching_event = next(
@@ -327,7 +344,31 @@ def execute_analysis(
 
         try:
             with search_cache_context(db):
-                run_analysis(analysis, on_progress=on_progress)
+                side_effect = getattr(run_analysis, "side_effect", None)
+                sig_target = side_effect if callable(side_effect) else run_analysis
+                accepts_should_cancel = False
+                try:
+                    sig = inspect.signature(sig_target)
+                    accepts_should_cancel = "should_cancel" in sig.parameters or any(
+                        param.kind == inspect.Parameter.VAR_KEYWORD
+                        for param in sig.parameters.values()
+                    )
+                except (TypeError, ValueError):
+                    accepts_should_cancel = True
+
+                if accepts_should_cancel:
+                    run_analysis(
+                        analysis,
+                        on_progress=on_progress,
+                        should_cancel=is_cancelled,
+                    )
+                else:
+                    run_analysis(
+                        analysis,
+                        on_progress=on_progress,
+                    )
+            if is_cancelled():
+                return load_analysis(db, analysis_id) or analysis
             save_analysis(db, analysis)
             broker.publish(
                 analysis_id,
@@ -339,7 +380,12 @@ def execute_analysis(
                 },
                 db=db,
             )
+        except AnalysisCancelledError:
+            latest = load_analysis(db, analysis_id)
+            return latest or analysis
         except Exception as exc:
+            if is_cancelled():
+                return load_analysis(db, analysis_id) or analysis
             logger.exception("Analysis %s failed", analysis_id)
             error_code, safe_error = _sanitize_analysis_error(exc)
             analysis.status = "failed"
@@ -738,6 +784,216 @@ def approve_analysis(
     return analysis
 
 
+def apply_rejection(
+    analysis: Analysis,
+    reason: str | None = None,
+) -> TraceEvent:
+    """Transition an awaiting_approval analysis to rejected and record a decision trace."""
+    if analysis.status != "awaiting_approval":
+        raise ValueError(
+            f"Analysis cannot be rejected from status {analysis.status!r}; "
+            "expected 'awaiting_approval'."
+        )
+
+    rejected_at = datetime.now(timezone.utc)
+    analysis.status = "rejected"
+    analysis.rejected_at = rejected_at
+    analysis.rejection_reason = reason
+
+    next_seq = (analysis.trace[-1].seq + 1) if analysis.trace else 1
+    event = TraceEvent(
+        seq=next_seq,
+        kind="decision",
+        stage="user_rejected",
+        summary="Analysis rejected by user.",
+        details={
+            "rejected_at": rejected_at.isoformat(),
+            "rejection_reason": reason,
+        },
+    )
+    analysis.trace.append(event)
+    return event
+
+
+@router.post("/{analysis_id}/reject", response_model=Analysis)
+def reject_analysis(
+    analysis_id: str,
+    payload: RejectAnalysisRequest | None = Body(default=None),
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+    broker: AnalysisEventBroker = Depends(get_event_broker),
+) -> Analysis:
+    """Reject a completed analysis that is awaiting human approval."""
+    analysis = _load_owned_analysis(db, analysis_id, current_user)
+
+    try:
+        rejection_event = apply_rejection(
+            analysis,
+            reason=payload.reason if payload else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    save_trace_event(db, analysis.id, rejection_event)
+    save_analysis(db, analysis, sync_traces=False)
+    broker.publish(
+        analysis_id,
+        "decision",
+        _trace_sse_payload(analysis.id, analysis.status, rejection_event),
+        db=db,
+    )
+    broker.publish(
+        analysis_id,
+        "status_changed",
+        {
+            "id": analysis.id,
+            "status": analysis.status,
+            "analysis": analysis.model_dump(mode="json"),
+        },
+        db=db,
+    )
+    return analysis
+
+
+@router.post("/{analysis_id}/cancel", response_model=Analysis)
+def cancel_analysis(
+    analysis_id: str,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+    broker: AnalysisEventBroker = Depends(get_event_broker),
+) -> Analysis:
+    """Cancel an active pending or running analysis."""
+    analysis = _load_owned_analysis(db, analysis_id, current_user)
+    if analysis.status not in {"pending", "running"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Only pending or running analyses can be cancelled; "
+                f"current status is {analysis.status!r}."
+            ),
+        )
+
+    cancelled_at = datetime.now(timezone.utc)
+    analysis.status = "cancelled"
+    analysis.error_code = "USER_CANCELLED"
+    analysis.error = "Analysis cancelled by user."
+    next_seq = (analysis.trace[-1].seq + 1) if analysis.trace else 1
+    cancel_event = TraceEvent(
+        seq=next_seq,
+        kind="decision",
+        stage="user_cancelled",
+        summary="Analysis cancelled by user.",
+        details={"cancelled_at": cancelled_at.isoformat()},
+    )
+    analysis.trace.append(cancel_event)
+
+    db[ANALYSIS_JOBS_COLLECTION].update_one(
+        {"analysis_id": analysis.id},
+        {
+            "$set": {
+                "status": "failed",
+                "lease_expires_at": None,
+                "updated_at": cancelled_at,
+                "last_error_code": "USER_CANCELLED",
+            }
+        },
+    )
+    save_trace_event(db, analysis.id, cancel_event)
+    save_analysis(db, analysis, sync_traces=False)
+    broker.publish(
+        analysis_id,
+        "decision",
+        _trace_sse_payload(analysis.id, analysis.status, cancel_event),
+        db=db,
+    )
+    broker.publish(
+        analysis_id,
+        "status_changed",
+        {
+            "id": analysis.id,
+            "status": analysis.status,
+            "analysis": analysis.model_dump(mode="json"),
+        },
+        db=db,
+    )
+    return analysis
+
+
+@router.post(
+    "/{analysis_id}/rerun",
+    response_model=Analysis,
+    dependencies=[Depends(enforce_create_rate_limit)],
+)
+def rerun_analysis(
+    analysis_id: str,
+    payload: RerunAnalysisRequest,
+    background_tasks: BackgroundTasks,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+    broker: AnalysisEventBroker = Depends(get_event_broker),
+) -> Analysis:
+    """Re-run an analysis from scratch with user feedback guiding planning and research."""
+    analysis = _load_owned_analysis(db, analysis_id, current_user)
+    if analysis.status in {"pending", "running"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot re-run an active analysis; cancel it first.",
+        )
+
+    analysis.status = "pending"
+    analysis.feedback = payload.feedback
+    analysis.plan = None
+    analysis.agent_states = {}
+    analysis.region_scores = {}
+    analysis.comparison = None
+    analysis.report = None
+    analysis.error = None
+    analysis.error_code = None
+    analysis.approved_at = None
+    analysis.approved_region = None
+    analysis.approval_note = None
+    analysis.rejected_at = None
+    analysis.rejection_reason = None
+
+    next_seq = (analysis.trace[-1].seq + 1) if analysis.trace else 1
+    rerun_event = TraceEvent(
+        seq=next_seq,
+        kind="plan",
+        stage="user_rerun_requested",
+        summary="Re-running analysis with user feedback.",
+        details={"feedback": payload.feedback},
+    )
+    analysis.trace.append(rerun_event)
+
+    save_trace_event(db, analysis.id, rerun_event)
+    save_analysis(db, analysis, sync_traces=False)
+    enqueue_analysis_job(db, analysis.id)
+    if get_worker_mode() == "embedded":
+        background_tasks.add_task(claim_and_execute_analysis, analysis.id, db, broker)
+    return analysis
+
+
+@router.delete("/{analysis_id}")
+def delete_analysis(
+    analysis_id: str,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> dict[str, str]:
+    """Delete a completed, failed, rejected, or cancelled analysis and its history."""
+    analysis = _load_owned_analysis(db, analysis_id, current_user)
+    if analysis.status in {"pending", "running"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot delete an active analysis; cancel it first.",
+        )
+
+    delete_analysis_from_db(db, analysis_id)
+    return {"status": "deleted", "id": analysis_id}
+
+
 @router.post(
     "/{analysis_id}/what-if",
     response_model=WhatIfResponse,
@@ -748,8 +1004,9 @@ def what_if_pricing(
     payload: WhatIfPriceRequest,
     current_user: UserPublic = Depends(get_current_user),
     db: Database = Depends(get_database),
+    broker: AnalysisEventBroker = Depends(get_event_broker),
 ) -> WhatIfResponse:
-    """Re-score an owned analysis under an alternate price band without saving changes."""
+    """Re-research price-band competitors/channels, re-score, regenerate report, and optionally save."""
     analysis = _load_owned_analysis(db, analysis_id, current_user)
     if analysis.status in {"pending", "running"} or not analysis.agent_states:
         raise HTTPException(
@@ -761,7 +1018,13 @@ def what_if_pricing(
         )
 
     try:
-        return rescore_for_price_band(analysis, payload.price_band)
+        with search_cache_context(db):
+            response, simulated = simulate_what_if_pricing(
+                analysis,
+                payload.price_band,
+                re_research=payload.re_research,
+                regenerate_report=payload.regenerate_report,
+            )
     except HTTPException:
         raise
     except Exception as exc:
@@ -776,3 +1039,48 @@ def what_if_pricing(
             status_code=status_code,
             detail=f"[{error_code}] {safe_error}",
         ) from exc
+
+    if payload.save:
+        applied_at = datetime.now(timezone.utc)
+        analysis.price_band = simulated.price_band
+        analysis.agent_states = simulated.agent_states
+        analysis.region_scores = simulated.region_scores
+        analysis.comparison = simulated.comparison
+        if simulated.report is not None:
+            analysis.report = simulated.report
+        analysis.status = "awaiting_approval"
+        analysis.approved_at = None
+        analysis.approved_region = None
+        analysis.approval_note = None
+        analysis.rejected_at = None
+        analysis.rejection_reason = None
+
+        next_seq = (analysis.trace[-1].seq + 1) if analysis.trace else 1
+        applied_event = TraceEvent(
+            seq=next_seq,
+            kind="decision",
+            stage="what_if_applied",
+            summary=f"Applied what-if price band {payload.price_band!r} to analysis.",
+            details={
+                "applied_at": applied_at.isoformat(),
+                "price_band": payload.price_band,
+                "new_findings_count": response.new_findings_count,
+                "recommended_region": response.comparison.recommended_region,
+            },
+        )
+        analysis.trace.append(applied_event)
+        save_trace_event(db, analysis.id, applied_event)
+        save_analysis(db, analysis, sync_traces=False)
+        broker.publish(
+            analysis_id,
+            "status_changed",
+            {
+                "id": analysis.id,
+                "status": analysis.status,
+                "analysis": analysis.model_dump(mode="json"),
+            },
+            db=db,
+        )
+        response.saved = True
+
+    return response

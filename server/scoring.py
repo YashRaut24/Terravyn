@@ -1,6 +1,7 @@
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 import contextvars
+import json
 import os
 from pathlib import Path
 
@@ -12,13 +13,16 @@ from server.prompts import SYSTEM_PROMPT, build_scoring_prompt
 from server.schemas import (
     AgentState,
     Analysis,
+    Confidence,
     Finding,
+    MarketEntryPlan,
     RegionScore,
     Topic,
     TopicScore,
     WhatIfRegionResult,
     WhatIfResponse,
 )
+from server.web_tools import WebSearchInput, web_search
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT_DIR / ".env")
@@ -127,16 +131,11 @@ def _empty_region_score(state: AgentState) -> RegionScore:
     )
 
 
-def score_region(
-    analysis: Analysis,
-    state: AgentState,
+def _resolve_groq_client(
     client: Groq | None = None,
     model: str | None = None,
-) -> RegionScore:
-    """Score a researched region using the weighted formula with cited findings."""
-    if not state.findings:
-        return _empty_region_score(state)
-
+) -> tuple[Groq, str]:
+    """Return a configured Groq client and model name from explicit args or env."""
     if client is None:
         api_key = os.getenv("GROQ_API_KEY")
         if not api_key:
@@ -151,6 +150,21 @@ def score_region(
             raise RuntimeError(
                 "GROQ_MODEL is missing from the repository-root .env file"
             )
+
+    return client, model
+
+
+def score_region(
+    analysis: Analysis,
+    state: AgentState,
+    client: Groq | None = None,
+    model: str | None = None,
+) -> RegionScore:
+    """Score a researched region using the weighted formula with cited findings."""
+    if not state.findings:
+        return _empty_region_score(state)
+
+    client, model = _resolve_groq_client(client, model)
 
     messages: list[dict[str, str]] = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -239,67 +253,194 @@ def score_region(
     )
 
 
-def rescore_for_price_band(
+class PriceBandDeltaObservation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    claim: str
+    evidence: str
+    source_url: str | None = None
+    confidence: Confidence
+    open_gaps: list[str] = Field(default_factory=list)
+
+
+def _research_price_band_topic(
+    analysis: Analysis,
+    region: str,
+    topic: Topic,
+    price_band: str,
+    *,
+    client: Groq | None,
+    model: str | None,
+    search_fn: Callable[[WebSearchInput], dict[str, object]] | None = None,
+) -> Finding | None:
+    if search_fn is None and not os.getenv("SEARCH_API_KEY", "").strip():
+        return None
+
+    active_search = search_fn or web_search
+    query_suffix = (
+        "competitors alternatives pricing"
+        if topic == "competitors"
+        else "distribution channels sales retail logistics"
+    )
+    query = f"{analysis.product} {price_band} {region} {query_suffix}"
+    try:
+        search_payload = active_search(WebSearchInput(query=query, max_results=3))
+    except Exception:
+        return None
+
+    results = search_payload.get("results")
+    if not isinstance(results, list) or not results:
+        return None
+
+    active_client, active_model = _resolve_groq_client(client, model)
+    prompt = (
+        f"Analyze how shifting the price band to {price_band!r} changes {topic} for "
+        f"{analysis.product!r} (target customer: {analysis.target_customer!r}) in {region!r}.\n"
+        f"Search results:\n{json.dumps(results, ensure_ascii=False)}\n\n"
+        'Return only valid JSON: {"claim":"...","evidence":"...","source_url":null,"confidence":"low|medium|high","open_gaps":[]}'
+    )
+    try:
+        response = active_client.chat.completions.create(
+            model=active_model,
+            max_completion_tokens=400,
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": prompt},
+            ],
+            response_format={"type": "json_object"},
+            temperature=0,
+        )
+        content = response.choices[0].message.content
+        if not content:
+            return None
+        parsed = PriceBandDeltaObservation.model_validate_json(content)
+    except Exception:
+        return None
+
+    if not parsed.claim.strip() or not parsed.evidence.strip():
+        return None
+    return Finding(
+        region=region,
+        topic=topic,
+        claim=parsed.claim.strip(),
+        evidence=parsed.evidence.strip(),
+        source_url=parsed.source_url,
+        confidence=parsed.confidence,
+    )
+
+
+def simulate_what_if_pricing(
     analysis: Analysis,
     price_band: str,
     client: Groq | None = None,
     model: str | None = None,
-) -> WhatIfResponse:
-    """Re-score an analysis under an alternate price band without mutating it."""
+    *,
+    re_research: bool = True,
+    regenerate_report: bool = True,
+    search_fn: Callable[[WebSearchInput], dict[str, object]] | None = None,
+) -> tuple[WhatIfResponse, Analysis]:
+    """Run a full what-if simulation: targeted price-band re-research, re-scoring, and report regeneration."""
     from server.comparison import compare_regions
+    from server.grounding import apply_source_rule
+    from server.report import write_plan
 
     if not analysis.agent_states:
         raise ValueError(
             "Analysis has no researched region states to re-score."
         )
 
+    simulated_states: dict[str, AgentState] = {
+        region: state.model_copy(deep=True)
+        for region, state in analysis.agent_states.items()
+    }
     simulated_scores: dict[str, RegionScore] = {}
     simulated = analysis.model_copy(
+        deep=True,
         update={
             "price_band": price_band,
+            "agent_states": simulated_states,
             "region_scores": simulated_scores,
             "comparison": None,
-        }
+            "report": None,
+        },
     )
 
-    def _score_one(region: str) -> tuple[str, RegionScore]:
-        state = simulated.agent_states.get(region)
+    resolved_client, resolved_model = _resolve_groq_client(client, model)
+
+    def _simulate_one(region: str) -> tuple[str, RegionScore, int]:
+        state = simulated_states.get(region)
         if state is None:
-            state = AgentState(region=region)
-            simulated.agent_states[region] = state
-        return region, score_region(
+            state = AgentState(region=region, status="completed")
+            simulated_states[region] = state
+
+        added = 0
+        if re_research:
+            for topic in ("competitors", "distribution"):
+                delta_finding = _research_price_band_topic(
+                    simulated,
+                    region,
+                    topic,
+                    price_band,
+                    client=resolved_client,
+                    model=resolved_model,
+                    search_fn=search_fn,
+                )
+                if delta_finding is not None:
+                    state.findings.append(delta_finding)
+                    added += 1
+
+        score = score_region(
             simulated,
             state,
-            client=client,
-            model=model,
+            client=resolved_client,
+            model=resolved_model,
         )
+        return region, score, added
 
+    new_findings_count = 0
     if len(analysis.regions) <= 1:
         for region in analysis.regions:
-            scored_region, score = _score_one(region)
+            scored_region, score, added = _simulate_one(region)
             simulated_scores[scored_region] = score
+            new_findings_count += added
     else:
         max_workers = min(len(analysis.regions), 5)
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             futures = [
-                executor.submit(contextvars.copy_context().run, _score_one, region)
+                executor.submit(contextvars.copy_context().run, _simulate_one, region)
                 for region in analysis.regions
             ]
             first_error: BaseException | None = None
-            results_by_region: dict[str, RegionScore] = {}
+            results_by_region: dict[str, tuple[RegionScore, int]] = {}
             for future in futures:
                 try:
-                    scored_region, score = future.result()
-                    results_by_region[scored_region] = score
+                    scored_region, score, added = future.result()
+                    results_by_region[scored_region] = (score, added)
                 except BaseException as exc:
                     if first_error is None:
                         first_error = exc
             if first_error is not None:
                 raise first_error
         for region in analysis.regions:
-            simulated_scores[region] = results_by_region[region]
+            score, added = results_by_region[region]
+            simulated_scores[region] = score
+            new_findings_count += added
 
     comparison = compare_regions(simulated)
+    simulated.comparison = comparison
+
+    regenerated_report: MarketEntryPlan | None = None
+    if regenerate_report:
+        regenerated_report = apply_source_rule(
+            write_plan(
+                simulated,
+                client=resolved_client,
+                model=resolved_model,
+            ),
+            simulated,
+        )
+        simulated.report = regenerated_report
+
     region_results: list[WhatIfRegionResult] = []
     for row in comparison.regions:
         baseline = (
@@ -317,10 +458,37 @@ def rescore_for_price_band(
             )
         )
 
-    return WhatIfResponse(
+    response = WhatIfResponse(
         analysis_id=analysis.id,
         baseline_price_band=analysis.price_band,
         what_if_price_band=price_band,
         comparison=comparison,
         regions=region_results,
+        report=regenerated_report,
+        new_findings_count=new_findings_count,
+        saved=False,
     )
+    return response, simulated
+
+
+def rescore_for_price_band(
+    analysis: Analysis,
+    price_band: str,
+    client: Groq | None = None,
+    model: str | None = None,
+    *,
+    re_research: bool = True,
+    regenerate_report: bool = True,
+    search_fn: Callable[[WebSearchInput], dict[str, object]] | None = None,
+) -> WhatIfResponse:
+    """Re-score an analysis under an alternate price band without mutating it."""
+    response, _ = simulate_what_if_pricing(
+        analysis,
+        price_band,
+        client=client,
+        model=model,
+        re_research=re_research,
+        regenerate_report=regenerate_report,
+        search_fn=search_fn,
+    )
+    return response

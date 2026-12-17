@@ -663,7 +663,17 @@ def purge_expired_analyses(
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(days=days)
     candidates = db[ANALYSES_COLLECTION].find(
-        {"status": {"$in": ["approved", "awaiting_approval", "failed"]}},
+        {
+            "status": {
+                "$in": [
+                    "approved",
+                    "rejected",
+                    "cancelled",
+                    "awaiting_approval",
+                    "failed",
+                ]
+            }
+        },
         {"_id": 0, "id": 1, "created_at": 1, "expires_at": 1},
     )
     expired_ids: list[str] = []
@@ -693,3 +703,15 @@ def purge_expired_analyses(
         "traces_deleted": int(getattr(traces_res, "deleted_count", 0)),
         "jobs_deleted": int(getattr(jobs_res, "deleted_count", 0)),
     }
+
+
+def delete_analysis_from_db(db: Database, analysis_id: str) -> bool:
+    """Delete an analysis and all associated traces, queue jobs, and stream events."""
+    result = db[ANALYSES_COLLECTION].delete_one({"id": analysis_id})
+    deleted = int(getattr(result, "deleted_count", 0)) > 0
+    if deleted:
+        db[TRACES_COLLECTION].delete_many({"analysis_id": analysis_id})
+        db[ANALYSIS_JOBS_COLLECTION].delete_many({"analysis_id": analysis_id})
+        db[ANALYSIS_EVENTS_COLLECTION].delete_many({"analysis_id": analysis_id})
+        db[ANALYSIS_EVENT_COUNTERS_COLLECTION].delete_many({"_id": analysis_id})
+    return deleted

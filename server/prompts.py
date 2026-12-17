@@ -66,14 +66,23 @@ Requirements:
 """
 
 
+def _append_feedback(request: dict[str, object], analysis: Analysis) -> dict[str, object]:
+    if analysis.feedback:
+        request["user_feedback"] = analysis.feedback
+    return request
+
+
 def build_planner_prompt(analysis: Analysis) -> str:
     """Build the planner prompt with the analysis goal and target regions."""
-    request = {
-        "product": analysis.product,
-        "price_band": analysis.price_band,
-        "target_customer": analysis.target_customer,
-        "regions": analysis.regions,
-    }
+    request = _append_feedback(
+        {
+            "product": analysis.product,
+            "price_band": analysis.price_band,
+            "target_customer": analysis.target_customer,
+            "regions": analysis.regions,
+        },
+        analysis,
+    )
     return PLANNER_PROMPT.format(
         request_json=json.dumps(request, ensure_ascii=False, indent=2)
     )
@@ -106,12 +115,15 @@ def build_research_prompt(
     max_tool_calls: int = 15,
 ) -> str:
     """Build a focused research prompt for one region and topic question."""
-    request = {
-        "product": analysis.product,
-        "price_band": analysis.price_band,
-        "target_customer": analysis.target_customer,
-        "region": region,
-    }
+    request = _append_feedback(
+        {
+            "product": analysis.product,
+            "price_band": analysis.price_band,
+            "target_customer": analysis.target_customer,
+            "region": region,
+        },
+        analysis,
+    )
     return RESEARCH_PROMPT.format(
         request_json=json.dumps(request, ensure_ascii=False),
         topic=topic,
@@ -181,12 +193,15 @@ def build_scoring_prompt(
     weights: Mapping[Topic, float],
 ) -> str:
     """Build the region scoring prompt from an analysis and region state."""
-    request = {
-        "product": analysis.product,
-        "price_band": analysis.price_band,
-        "target_customer": analysis.target_customer,
-        "region": state.region,
-    }
+    request = _append_feedback(
+        {
+            "product": analysis.product,
+            "price_band": analysis.price_band,
+            "target_customer": analysis.target_customer,
+            "region": state.region,
+        },
+        analysis,
+    )
     findings = [
         {
             "id": finding.id,
@@ -267,12 +282,15 @@ Requirements:
 
 def build_report_prompt(analysis: Analysis) -> str:
     """Build the report writer prompt from an analysis, its findings, and scores."""
-    request = {
-        "product": analysis.product,
-        "price_band": analysis.price_band,
-        "target_customer": analysis.target_customer,
-        "regions": analysis.regions,
-    }
+    request = _append_feedback(
+        {
+            "product": analysis.product,
+            "price_band": analysis.price_band,
+            "target_customer": analysis.target_customer,
+            "regions": analysis.regions,
+        },
+        analysis,
+    )
     regions_data: list[dict[str, object]] = []
     for region in analysis.regions:
         state = analysis.agent_states.get(region)

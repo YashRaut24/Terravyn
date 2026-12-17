@@ -219,6 +219,16 @@ export function App() {
     [handleAnalysisUpdate]
   );
 
+  const handleAnalysisDeleted = useCallback((deletedId) => {
+    setAnalyses((prev) => {
+      const remaining = prev.filter((item) => item.id !== deletedId);
+      setSelectedId((prevSelected) =>
+        prevSelected === deletedId ? remaining[0]?.id ?? null : prevSelected
+      );
+      return remaining;
+    });
+  }, []);
+
   const handleSelectFromHistory = useCallback(
     (analysis) => {
       handleAnalysisUpdate(analysis);
@@ -329,6 +339,8 @@ export function App() {
           selectedId={selectedId}
           onAnalysesLoaded={handleAnalysesLoaded}
           onSelectAnalysis={handleSelectFromHistory}
+          onAnalysisUpdated={handleAnalysisUpdate}
+          onAnalysisDeleted={handleAnalysisDeleted}
         />
       ) : (
         <>
@@ -349,31 +361,16 @@ export function App() {
 
           {selectedAnalysis ? (
             <>
-              {selectedAnalysis.status === "failed" && (
-                <section
-                  className="card analysis-failed-card"
-                  aria-label="Analysis failure"
-                >
-                  <div className="approval-header">
-                    <span className="badge badge--failed">
-                      {selectedAnalysis.error_code
-                        ? `failed · ${selectedAnalysis.error_code}`
-                        : "failed"}
-                    </span>
-                    <h2>Analysis Failed</h2>
-                    <p className="muted-text">
-                      {selectedAnalysis.error ||
-                        "An unexpected error stopped the research run."}
-                    </p>
-                  </div>
-                </section>
-              )}
               <ApprovalPanel
                 analysis={selectedAnalysis}
                 onApproved={handleAnalysisUpdate}
+                onDeleted={handleAnalysisDeleted}
               />
               <ScoreTable analysis={selectedAnalysis} />
-              <WhatIfPricing analysis={selectedAnalysis} />
+              <WhatIfPricing
+                analysis={selectedAnalysis}
+                onAnalysisSaved={handleAnalysisUpdate}
+              />
               <ReportView analysis={selectedAnalysis} />
               <LiveTraceView
                 analysis={selectedAnalysis}

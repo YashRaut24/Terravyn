@@ -112,6 +112,40 @@ class WhatIfPricingTests(unittest.TestCase):
 
         def fake_create(**kwargs):
             prompt = kwargs["messages"][-1]["content"]
+            if "Region Research & Scores:" in prompt:
+                regions_section = prompt.split("Region Research & Scores:\n", 1)[1].split(
+                    "\n\nReturn only valid JSON", 1
+                )[0]
+                regions_data = json.loads(regions_section)
+                eu_item = next(r for r in regions_data if r["region"] == "Western Europe")
+                return _completion(
+                    {
+                        "executive_summary": "Western Europe leads at premium pricing.",
+                        "recommended_region": "Western Europe",
+                        "key_claims": [
+                            {
+                                "statement": eu_item["findings"][0]["claim"],
+                                "finding_id": eu_item["findings"][0]["id"],
+                                "confidence": eu_item["findings"][0]["confidence"],
+                            }
+                        ],
+                        "region_plans": [
+                            {
+                                "region": item["region"],
+                                "recommendation": f"Launch in {item['region']}.",
+                                "claims": [
+                                    {
+                                        "statement": item["findings"][0]["claim"],
+                                        "finding_id": item["findings"][0]["id"],
+                                        "confidence": item["findings"][0]["confidence"],
+                                    }
+                                ],
+                                "next_steps": ["Finalize retail partners."],
+                            }
+                            for item in regions_data
+                        ],
+                    }
+                )
             self.assertIn('"price_band": "premium"', prompt)
             if '"region": "North America"' in prompt:
                 return _completion(
@@ -163,6 +197,40 @@ class WhatIfPricingTests(unittest.TestCase):
 
         def fake_create(**kwargs):
             prompt = kwargs["messages"][-1]["content"]
+            if "Region Research & Scores:" in prompt:
+                regions_section = prompt.split("Region Research & Scores:\n", 1)[1].split(
+                    "\n\nReturn only valid JSON", 1
+                )[0]
+                regions_data = json.loads(regions_section)
+                eu_item = next(r for r in regions_data if r["region"] == "Western Europe")
+                return _completion(
+                    {
+                        "executive_summary": "Western Europe leads at premium pricing.",
+                        "recommended_region": "Western Europe",
+                        "key_claims": [
+                            {
+                                "statement": eu_item["findings"][0]["claim"],
+                                "finding_id": eu_item["findings"][0]["id"],
+                                "confidence": eu_item["findings"][0]["confidence"],
+                            }
+                        ],
+                        "region_plans": [
+                            {
+                                "region": item["region"],
+                                "recommendation": f"Launch in {item['region']}.",
+                                "claims": [
+                                    {
+                                        "statement": item["findings"][0]["claim"],
+                                        "finding_id": item["findings"][0]["id"],
+                                        "confidence": item["findings"][0]["confidence"],
+                                    }
+                                ],
+                                "next_steps": ["Finalize retail partners."],
+                            }
+                            for item in regions_data
+                        ],
+                    }
+                )
             fid = "f-na-1" if '"region": "North America"' in prompt else "f-eu-1"
             score = 60 if fid == "f-na-1" else 90
             return _completion(
@@ -189,6 +257,134 @@ class WhatIfPricingTests(unittest.TestCase):
         persisted = load_analysis(self.db, "what-if-1")
         self.assertEqual(persisted.price_band, "mid-range")
         self.assertEqual(persisted.region_scores["North America"].overall_score, 80.0)
+        self.assertIsNotNone(body["report"])
+        self.assertFalse(body["saved"])
+
+    @patch.dict(
+        os.environ,
+        {
+            "GROQ_API_KEY": "test-key",
+            "GROQ_MODEL": "test-model",
+            "SEARCH_API_KEY": "search-key",
+        },
+    )
+    @patch("server.scoring.web_search")
+    @patch("server.scoring.Groq")
+    def test_what_if_re_researches_competitors_channels_regenerates_report_and_saves(
+        self,
+        groq_factory,
+        web_search_mock,
+    ):
+        analysis = self._build_researched_analysis()
+        analysis.status = "approved"
+        save_analysis(self.db, analysis)
+
+        web_search_mock.side_effect = lambda args: {
+            "query": args.query,
+            "results": [
+                {
+                    "title": "Enterprise Buyer Report",
+                    "snippet": f"Evidence for {args.query}",
+                    "url": "https://example.com/enterprise-study",
+                }
+            ],
+        }
+
+        def fake_create(**kwargs):
+            prompt = kwargs["messages"][-1]["content"]
+            if "Analyze how shifting the price band" in prompt:
+                topic = "competitors" if "changes competitors" in prompt else "distribution"
+                return _completion(
+                    {
+                        "claim": f"Enterprise {topic} insight",
+                        "evidence": "Enterprise buyer survey data.",
+                        "source_url": "https://example.com/enterprise-study",
+                        "confidence": "high",
+                        "open_gaps": [],
+                    }
+                )
+            if "Region Research & Scores:" in prompt:
+                regions_section = prompt.split("Region Research & Scores:\n", 1)[1].split(
+                    "\n\nReturn only valid JSON", 1
+                )[0]
+                regions_data = json.loads(regions_section)
+                eu_item = next(r for r in regions_data if r["region"] == "Western Europe")
+                return _completion(
+                    {
+                        "executive_summary": "Updated enterprise price-band report favors Western Europe.",
+                        "recommended_region": "Western Europe",
+                        "key_claims": [
+                            {
+                                "statement": eu_item["findings"][-1]["claim"],
+                                "finding_id": eu_item["findings"][-1]["id"],
+                                "confidence": eu_item["findings"][-1]["confidence"],
+                            }
+                        ],
+                        "region_plans": [
+                            {
+                                "region": item["region"],
+                                "recommendation": f"Enterprise launch in {item['region']}.",
+                                "claims": [
+                                    {
+                                        "statement": item["findings"][-1]["claim"],
+                                        "finding_id": item["findings"][-1]["id"],
+                                        "confidence": item["findings"][-1]["confidence"],
+                                    }
+                                ],
+                                "next_steps": ["Verify enterprise contracts."],
+                            }
+                            for item in regions_data
+                        ],
+                    }
+                )
+
+            findings_section = prompt.split("Findings:\n", 1)[1].split("\n\nOpen Gaps:", 1)[0]
+            recorded = json.loads(findings_section)
+            is_eu = '"region": "Western Europe"' in prompt
+            score = 88 if is_eu else 62
+            by_topic = {item["topic"]: item["id"] for item in recorded}
+            demand_fid = "f-eu-1" if is_eu else "f-na-1"
+            return _completion(
+                {
+                    "demand": {"score": score, "rationale": "Demand", "finding_ids": [demand_fid]},
+                    "competitors": {"score": score, "rationale": "Enterprise competitors", "finding_ids": [by_topic["competitors"]]},
+                    "regulations": {"score": score, "rationale": "Regulations", "finding_ids": [demand_fid]},
+                    "distribution": {"score": score, "rationale": "Enterprise channels", "finding_ids": [by_topic["distribution"]]},
+                    "summary": "Rescored with enterprise price-band research.",
+                }
+            )
+
+        groq_factory.return_value.chat.completions.create.side_effect = fake_create
+
+        response = self.client.post(
+            "/api/analyses/what-if-1/what-if",
+            json={
+                "price_band": "enterprise",
+                "re_research": True,
+                "regenerate_report": True,
+                "save": True,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertTrue(body["saved"])
+        self.assertEqual(body["new_findings_count"], 4)
+        self.assertEqual(
+            body["report"]["executive_summary"],
+            "Updated enterprise price-band report favors Western Europe.",
+        )
+        self.assertEqual(web_search_mock.call_count, 4)
+
+        persisted = load_analysis(self.db, "what-if-1")
+        self.assertEqual(persisted.price_band, "enterprise")
+        self.assertEqual(persisted.status, "awaiting_approval")
+        self.assertEqual(len(persisted.agent_states["North America"].findings), 3)
+        self.assertEqual(len(persisted.agent_states["Western Europe"].findings), 3)
+        self.assertEqual(
+            persisted.report.executive_summary,
+            "Updated enterprise price-band report favors Western Europe.",
+        )
+        self.assertEqual(persisted.trace[-1].stage, "what_if_applied")
 
     def test_what_if_route_validates_missing_pending_and_blank_inputs(self):
         missing = self.client.post(

@@ -8,7 +8,13 @@ Topic = Literal["demand", "competitors", "regulations", "distribution"]
 Confidence = Literal["low", "medium", "high"]
 TraceKind = Literal["plan", "action", "observation", "decision"]
 AnalysisStatus = Literal[
-    "pending", "running", "awaiting_approval", "approved", "failed"
+    "pending",
+    "running",
+    "awaiting_approval",
+    "approved",
+    "rejected",
+    "cancelled",
+    "failed",
 ]
 MAX_REGIONS_PER_ANALYSIS = 5
 
@@ -162,9 +168,12 @@ class Analysis(Schema):
     trace: list[TraceEvent] = Field(default_factory=list)
     error: str | None = None
     error_code: str | None = None
+    feedback: str | None = None
     approval_note: str | None = None
     approved_region: str | None = None
     approved_at: datetime | None = None
+    rejection_reason: str | None = None
+    rejected_at: datetime | None = None
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
@@ -238,8 +247,35 @@ class ApproveAnalysisRequest(Schema):
         return cleaned or None
 
 
+class RejectAnalysisRequest(Schema):
+    reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def _strip_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+class RerunAnalysisRequest(Schema):
+    feedback: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("feedback")
+    @classmethod
+    def _strip_feedback(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("feedback must not be blank")
+        return cleaned
+
+
 class WhatIfPriceRequest(Schema):
-    price_band: str = Field(min_length=1)
+    price_band: str = Field(min_length=1, max_length=80)
+    re_research: bool = True
+    regenerate_report: bool = True
+    save: bool = False
 
     @field_validator("price_band")
     @classmethod
@@ -263,6 +299,9 @@ class WhatIfResponse(Schema):
     what_if_price_band: str
     comparison: RegionComparison
     regions: list[WhatIfRegionResult]
+    report: MarketEntryPlan | None = None
+    new_findings_count: int = 0
+    saved: bool = False
 
 
 class UserPublic(Schema):

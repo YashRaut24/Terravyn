@@ -166,8 +166,8 @@ class RateLimitsAndBoundsTests(unittest.TestCase):
             "RATE_LIMIT_WHATIF_IP": "2",
         },
     )
-    @patch("server.routes.rescore_for_price_band")
-    def test_what_if_rate_limits_per_user_and_per_ip(self, rescore_mock):
+    @patch("server.routes.simulate_what_if_pricing")
+    def test_what_if_rate_limits_per_user_and_per_ip(self, simulate_mock):
         finding = Finding(
             id="f-1",
             region="North America",
@@ -216,40 +216,43 @@ class RateLimitsAndBoundsTests(unittest.TestCase):
                 ),
             )
 
-        rescore_mock.side_effect = lambda analysis, price_band: {
-            "analysis_id": analysis.id,
-            "baseline_price_band": analysis.price_band,
-            "what_if_price_band": price_band,
-            "regions": [],
-            "comparison": {
-                "regions": [
-                    {
-                        "region": "North America",
-                        "rank": 1,
-                        "status": "completed",
-                        "overall_score": 75.0,
-                        "topic_scores": {topic: 75.0 for topic in TOPIC_WEIGHTS},
-                        "finding_count": 1,
-                        "open_gap_count": 0,
-                    }
-                ],
-                "recommended_region": "North America",
-                "runner_up_region": None,
-                "score_spread": 0.0,
-                "leader_margin": 0.0,
-                "topic_leaders": {
-                    topic: {
-                        "topic": topic,
-                        "leader_region": "North America",
-                        "top_score": 75.0,
-                        "runner_up_region": None,
-                        "margin": 0.0,
-                    }
-                    for topic in TOPIC_WEIGHTS
+        simulate_mock.side_effect = lambda analysis, price_band, **_kwargs: (
+            {
+                "analysis_id": analysis.id,
+                "baseline_price_band": analysis.price_band,
+                "what_if_price_band": price_band,
+                "regions": [],
+                "comparison": {
+                    "regions": [
+                        {
+                            "region": "North America",
+                            "rank": 1,
+                            "status": "completed",
+                            "overall_score": 75.0,
+                            "topic_scores": {topic: 75.0 for topic in TOPIC_WEIGHTS},
+                            "finding_count": 1,
+                            "open_gap_count": 0,
+                        }
+                    ],
+                    "recommended_region": "North America",
+                    "runner_up_region": None,
+                    "score_spread": 0.0,
+                    "leader_margin": 0.0,
+                    "topic_leaders": {
+                        topic: {
+                            "topic": topic,
+                            "leader_region": "North America",
+                            "top_score": 75.0,
+                            "runner_up_region": None,
+                            "margin": 0.0,
+                        }
+                        for topic in TOPIC_WEIGHTS
+                    },
+                    "markdown_table": "| Region | Score |",
                 },
-                "markdown_table": "| Region | Score |",
             },
-        }
+            analysis,
+        )
 
         first = self.client.post(
             "/api/analyses/a-u1/what-if",

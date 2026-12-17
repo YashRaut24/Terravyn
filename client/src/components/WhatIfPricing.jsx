@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { runWhatIfPricing } from "../api/client";
+import { getAnalysis, runWhatIfPricing } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
 
 const PRICE_PRESETS = ["budget", "mid-range", "premium", "enterprise"];
@@ -22,10 +22,13 @@ function deltaClass(delta) {
   return "delta-pill";
 }
 
-export function WhatIfPricing({ analysis }) {
+export function WhatIfPricing({ analysis, onAnalysisSaved }) {
   const [priceBand, setPriceBand] = useState(analysis.price_band);
+  const [reResearch, setReResearch] = useState(true);
+  const [regenerateReport, setRegenerateReport] = useState(true);
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -35,14 +38,15 @@ export function WhatIfPricing({ analysis }) {
   }, [analysis.id, analysis.price_band]);
 
   const canRun =
-    analysis.status === "awaiting_approval" || analysis.status === "approved";
+    analysis.status === "awaiting_approval" ||
+    analysis.status === "approved" ||
+    analysis.status === "rejected";
 
   if (!canRun) {
     return null;
   }
 
-  async function handleSimulate(event) {
-    event.preventDefault();
+  async function runSimulation(saveToAnalysis = false) {
     const cleaned = priceBand.trim();
     if (!cleaned) {
       setError("Please enter a target price band for the what-if simulation.");
@@ -50,15 +54,40 @@ export function WhatIfPricing({ analysis }) {
     }
 
     setError(null);
-    setLoading(true);
+    if (saveToAnalysis) {
+      setSaving(true);
+    } else {
+      setLoading(true);
+    }
     try {
-      const response = await runWhatIfPricing(analysis.id, cleaned);
+      const response = await runWhatIfPricing(analysis.id, cleaned, {
+        reResearch,
+        regenerateReport,
+        save: saveToAnalysis,
+      });
       setResult(response);
+      if (saveToAnalysis && response.saved && onAnalysisSaved) {
+        const refreshed = await getAnalysis(analysis.id);
+        onAnalysisSaved(refreshed);
+      }
     } catch (err) {
-      setError(getErrorMessage(err, "Failed to re-score under new price band."));
+      setError(
+        getErrorMessage(
+          err,
+          saveToAnalysis
+            ? "Failed to apply and save what-if pricing."
+            : "Failed to run what-if pricing simulation."
+        )
+      );
     } finally {
       setLoading(false);
+      setSaving(false);
     }
+  }
+
+  async function handleSimulate(event) {
+    event.preventDefault();
+    await runSimulation(false);
   }
 
   const baselineTop =
@@ -72,23 +101,37 @@ export function WhatIfPricing({ analysis }) {
         <div>
           <h2>What-If Pricing Simulator</h2>
           <p className="muted-text">
-            Test how changing the price band from{" "}
-            <strong>{analysis.price_band}</strong> impacts regional scores
-            without altering the saved analysis.
+            Test shifting the price band from{" "}
+            <strong>{analysis.price_band}</strong>: re-research price-tier
+            competitors and channels, re-score regions, regenerate the grounded
+            report, and optionally save to the analysis.
           </p>
         </div>
         {result && (
-          <button
-            type="button"
-            className="btn-secondary btn-sm"
-            onClick={() => {
-              setResult(null);
-              setPriceBand(analysis.price_band);
-              setError(null);
-            }}
-          >
-            Reset Simulation
-          </button>
+          <div className="hitl-header-actions">
+            {!result.saved && (
+              <button
+                type="button"
+                className="btn-approve btn-sm"
+                onClick={() => void runSimulation(true)}
+                disabled={saving || loading}
+              >
+                {saving ? "Saving..." : "Apply & Save Plan"}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => {
+                setResult(null);
+                setPriceBand(analysis.price_band);
+                setError(null);
+              }}
+              disabled={saving || loading}
+            >
+              Reset
+            </button>
+          </div>
         )}
       </div>
 
@@ -102,16 +145,37 @@ export function WhatIfPricing({ analysis }) {
               value={priceBand}
               onChange={(e) => setPriceBand(e.target.value)}
               placeholder="e.g. premium or $79/mo"
-              disabled={loading}
+              disabled={loading || saving}
             />
           </div>
           <button
             type="submit"
             className="btn-primary"
-            disabled={loading || !priceBand.trim()}
+            disabled={loading || saving || !priceBand.trim()}
           >
-            {loading ? "Re-scoring..." : "Re-score Regions"}
+            {loading ? "Simulating..." : "Run What-If"}
           </button>
+        </div>
+
+        <div className="what-if-options">
+          <label className="what-if-checkbox">
+            <input
+              type="checkbox"
+              checked={reResearch}
+              onChange={(e) => setReResearch(e.target.checked)}
+              disabled={loading || saving}
+            />
+            <span>Re-research competitors & channels for this price band</span>
+          </label>
+          <label className="what-if-checkbox">
+            <input
+              type="checkbox"
+              checked={regenerateReport}
+              onChange={(e) => setRegenerateReport(e.target.checked)}
+              disabled={loading || saving}
+            />
+            <span>Regenerate market-entry report</span>
+          </label>
         </div>
 
         <div className="chip-row" aria-label="What-if price presets">
@@ -121,7 +185,7 @@ export function WhatIfPricing({ analysis }) {
               type="button"
               className={`chip ${priceBand === preset ? "chip--selected" : ""}`}
               onClick={() => setPriceBand(preset)}
-              disabled={loading}
+              disabled={loading || saving}
             >
               {preset}
             </button>
@@ -129,10 +193,14 @@ export function WhatIfPricing({ analysis }) {
         </div>
       </form>
 
-      {loading && (
+      {(loading || saving) && (
         <div className="state-banner state-banner--loading" role="status">
           <span className="spinner" aria-hidden="true" />
-          <span>Re-scoring recorded evidence for "{priceBand.trim()}"...</span>
+          <span>
+            {saving
+              ? `Applying and saving "${priceBand.trim()}" plan...`
+              : `Simulating "${priceBand.trim()}" (re-researching channels, scoring, reporting)...`}
+          </span>
         </div>
       )}
 
@@ -148,6 +216,9 @@ export function WhatIfPricing({ analysis }) {
             <span>
               Baseline: <strong>{result.baseline_price_band}</strong> →{" "}
               What-If: <strong>{result.what_if_price_band}</strong>
+              {result.new_findings_count > 0 &&
+                ` · +${result.new_findings_count} new findings`}
+              {result.saved && " · Saved to analysis"}
             </span>
             <span>
               Top Region:{" "}
@@ -161,6 +232,13 @@ export function WhatIfPricing({ analysis }) {
                 )}
             </span>
           </div>
+
+          {result.report && (
+            <div className="report-summary-box what-if-report-preview">
+              <h3>Updated Report Preview</h3>
+              <p>{result.report.executive_summary}</p>
+            </div>
+          )}
 
           <div className="what-if-grid">
             {result.regions.map((item, idx) => {
