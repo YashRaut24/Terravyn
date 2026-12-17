@@ -26,6 +26,8 @@ load_dotenv(ROOT_DIR / ".env")
 TAVILY_SEARCH_URL = "https://api.tavily.com/search"
 DEFAULT_CACHE_TTL_SECONDS = 3600.0
 DEFAULT_CACHE_MAX_ENTRIES = 256
+DEFAULT_WEB_SEARCH_MAX_RESULTS = 3
+MAX_WEB_SEARCH_RESULTS = 5
 
 _cache_db_var: ContextVar["Database | None"] = ContextVar(
     "terravyn_search_cache_db",
@@ -254,10 +256,12 @@ class WebSearchInput(BaseModel):
         description="A focused web search query, up to 500 characters.",
     )
     max_results: int = Field(
-        default=1,
+        default=DEFAULT_WEB_SEARCH_MAX_RESULTS,
         ge=1,
-        le=1,
-        description="Maximum number of search results to return.",
+        le=MAX_WEB_SEARCH_RESULTS,
+        description=(
+            f"Maximum number of search results to return (1 to {MAX_WEB_SEARCH_RESULTS})."
+        ),
     )
 
 
@@ -300,7 +304,7 @@ def web_search(arguments: WebSearchInput) -> dict[str, object]:
             "snippet": item["content"],
             "url": item["url"],
         }
-        for item in payload["results"]
+        for item in payload.get("results", [])[: arguments.max_results]
     ]
     if cache_enabled:
         _search_cache.set(arguments.query, arguments.max_results, results)

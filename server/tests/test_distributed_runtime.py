@@ -45,6 +45,7 @@ from server.tests.test_analysis_routes import (
     create_test_auth,
 )
 from server.web_tools import (
+    DEFAULT_WEB_SEARCH_MAX_RESULTS,
     SearchCache,
     WebSearchInput,
     clear_search_cache,
@@ -122,7 +123,10 @@ class DistributedRuntimeTests(unittest.TestCase):
 
         # Worker process 2 has a completely empty local L1 SearchCache instance.
         worker2_cache = SearchCache(shared_db_getter=lambda: self.db)
-        cached = worker2_cache.get("western europe   bottle demand", 1)
+        cached = worker2_cache.get(
+            "western europe   bottle demand",
+            DEFAULT_WEB_SEARCH_MAX_RESULTS,
+        )
         self.assertIsNotNone(cached)
         self.assertEqual(cached[0]["title"], "Shared Bottle Demand")
         self.assertEqual(post_mock.call_count, 1)

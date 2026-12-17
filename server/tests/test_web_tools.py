@@ -6,6 +6,8 @@ import httpx
 from pydantic import ValidationError
 
 from server.web_tools import (
+    DEFAULT_WEB_SEARCH_MAX_RESULTS,
+    MAX_WEB_SEARCH_RESULTS,
     SearchCache,
     WebSearchInput,
     clear_search_cache,
@@ -23,7 +25,7 @@ class WebSearchInputTests(unittest.TestCase):
             WebSearchInput(query="x" * 501)
 
     def test_rejects_invalid_result_limits_and_extra_fields(self):
-        for max_results in (0, 2):
+        for max_results in (0, MAX_WEB_SEARCH_RESULTS + 1):
             with self.subTest(max_results=max_results):
                 with self.assertRaises(ValidationError):
                     WebSearchInput(query="market size", max_results=max_results)
@@ -31,11 +33,14 @@ class WebSearchInputTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             WebSearchInput(query="market size", language="en")
 
-    def test_strips_query_whitespace(self):
+    def test_strips_query_whitespace_and_supports_multiple_results(self):
         arguments = WebSearchInput(query="  market size  ")
 
         self.assertEqual(arguments.query, "market size")
-        self.assertEqual(arguments.max_results, 1)
+        self.assertEqual(arguments.max_results, DEFAULT_WEB_SEARCH_MAX_RESULTS)
+
+        custom = WebSearchInput(query="market size", max_results=5)
+        self.assertEqual(custom.max_results, 5)
 
 
 class WebSearchTests(unittest.TestCase):
@@ -87,6 +92,33 @@ class WebSearchTests(unittest.TestCase):
             },
         )
         self.assertEqual(post.call_args.kwargs["timeout"], 15.0)
+
+    @patch.dict(os.environ, {"SEARCH_API_KEY": "test-key"})
+    @patch("server.web_tools.httpx.post")
+    def test_returns_multiple_search_results_up_to_requested_limit(self, post):
+        post.return_value = httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "title": f"Report {idx}",
+                        "content": f"Snippet {idx}",
+                        "url": f"https://example.com/{idx}",
+                    }
+                    for idx in range(1, 5)
+                ]
+            },
+            request=httpx.Request("POST", "https://api.tavily.com/search"),
+        )
+
+        result = web_search(WebSearchInput(query="latam bottle market", max_results=3))
+
+        self.assertEqual(len(result["results"]), 3)
+        self.assertEqual(post.call_args.kwargs["json"]["max_results"], 3)
+        self.assertEqual(
+            [item["title"] for item in result["results"]],
+            ["Report 1", "Report 2", "Report 3"],
+        )
 
     @patch.dict(os.environ, {}, clear=True)
     def test_requires_search_api_key(self):
