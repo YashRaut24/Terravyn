@@ -27,6 +27,10 @@ class ScenarioMetrics:
     recovery_triggers: int
     recovery_successes: int
     recovery_rate: float | None
+    duration_ms: float = 0.0
+    llm_calls: int = 0
+    total_tokens: int = 0
+    estimated_cost_usd: float = 0.0
 
 
 @dataclass
@@ -45,7 +49,12 @@ class EvaluationSummary:
     total_recovery_triggers: int
     total_recovery_successes: int
     recovery_rate: float | None
-    scenarios: list[ScenarioMetrics]
+    total_duration_ms: float = 0.0
+    avg_duration_ms: float = 0.0
+    total_llm_calls: int = 0
+    total_tokens: int = 0
+    total_estimated_cost_usd: float = 0.0
+    scenarios: list[ScenarioMetrics] = None  # populated below
 
 
 def _measure_groundedness(analysis: Analysis) -> tuple[int, int, int]:
@@ -202,6 +211,10 @@ def measure_scenario(scenario: dict) -> ScenarioMetrics:
         recovery_triggers=recovery_triggers,
         recovery_successes=recovery_successes,
         recovery_rate=recovery_rate,
+        duration_ms=analysis.metrics.total_duration_ms,
+        llm_calls=analysis.metrics.llm_calls,
+        total_tokens=analysis.metrics.total_tokens,
+        estimated_cost_usd=analysis.metrics.estimated_cost_usd,
     )
 
 
@@ -259,6 +272,17 @@ def evaluate_all(scenarios_path: Path | None = None) -> EvaluationSummary:
             if recovery_triggers > 0
             else None
         ),
+        total_duration_ms=round(sum(item.duration_ms for item in results), 2),
+        avg_duration_ms=(
+            round(mean(item.duration_ms for item in results), 2)
+            if results
+            else 0.0
+        ),
+        total_llm_calls=sum(item.llm_calls for item in results),
+        total_tokens=sum(item.total_tokens for item in results),
+        total_estimated_cost_usd=round(
+            sum(item.estimated_cost_usd for item in results), 6
+        ),
         scenarios=results,
     )
 
@@ -302,6 +326,13 @@ def format_report(summary: EvaluationSummary) -> str:
             f"Groundedness:     {summary.groundedness_rate * 100:.1f}% ({summary.grounded_claims}/{summary.total_claims} claims, {summary.confidence_bounded_claims}/{summary.total_claims} confidence-bounded)",
             f"Steps / Region:   {summary.avg_tool_calls_per_region:.2f} tool calls (max {summary.max_tool_calls_per_region}), {summary.avg_trace_steps_per_region:.2f} trace steps across {summary.total_regions_evaluated} region runs",
             f"Recovery:         {recovery_pct}",
+            (
+                f"Latency & Cost:   {summary.total_duration_ms:.2f}ms total "
+                f"({summary.avg_duration_ms:.2f}ms/scenario), "
+                f"{summary.total_llm_calls} LLM calls, "
+                f"{summary.total_tokens} tokens, "
+                f"${summary.total_estimated_cost_usd:.6f} est. USD"
+            ),
         ]
     )
     return "\n".join(lines)

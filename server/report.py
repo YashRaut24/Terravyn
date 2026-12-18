@@ -12,6 +12,7 @@ from server.grounding import (
     filter_grounded_claims,
 )
 from server.prompts import SYSTEM_PROMPT, build_report_prompt
+from server.telemetry import tracked_chat_completion
 from server.schemas import (
     Analysis,
     Finding,
@@ -306,7 +307,9 @@ def write_plan(
     last_error = "Report writer returned an empty response"
 
     for attempt in range(MAX_REPORT_RETRIES + 1):
-        response = client.chat.completions.create(
+        response = tracked_chat_completion(
+            client,
+            stage="report",
             model=model,
             max_completion_tokens=2048,
             messages=messages,

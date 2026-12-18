@@ -17,6 +17,7 @@ from server.schemas import (
     AnalysisListResponse,
     AnalysisStatus,
     AnalysisSummary,
+    ObservabilitySummary,
     TraceEvent,
     TraceKind,
 )
@@ -270,6 +271,9 @@ SUMMARY_PROJECTION: dict[str, int] = {
     "comparison.recommended_region": 1,
     "comparison.regions.region": 1,
     "comparison.regions.overall_score": 1,
+    "metrics.total_tokens": 1,
+    "metrics.estimated_cost_usd": 1,
+    "metrics.total_duration_ms": 1,
 }
 
 
@@ -348,8 +352,90 @@ def _to_analysis_summary(doc: Mapping[str, object]) -> AnalysisSummary:
             "error_code": doc.get("error_code"),
             "approved_region": doc.get("approved_region"),
             "approved_at": doc.get("approved_at"),
+            "total_tokens": int((doc.get("metrics") or {}).get("total_tokens", 0) or 0)
+            if isinstance(doc.get("metrics"), Mapping)
+            else 0,
+            "estimated_cost_usd": float(
+                (doc.get("metrics") or {}).get("estimated_cost_usd", 0.0) or 0.0
+            )
+            if isinstance(doc.get("metrics"), Mapping)
+            else 0.0,
+            "total_duration_ms": float(
+                (doc.get("metrics") or {}).get("total_duration_ms", 0.0) or 0.0
+            )
+            if isinstance(doc.get("metrics"), Mapping)
+            else 0.0,
             "created_at": doc["created_at"],
         }
+    )
+
+
+def get_observability_summary_from_db(
+    db: Database,
+    owner_id: str | None = None,
+) -> ObservabilitySummary:
+    """Aggregate token usage, cost, and latency metrics across analyses."""
+    query: dict[str, object] = {}
+    if owner_id is not None:
+        query["owner_id"] = owner_id
+
+    docs = list(
+        db[ANALYSES_COLLECTION].find(
+            query,
+            {"_id": 0, "status": 1, "metrics": 1},
+        )
+    )
+    total_analyses = len(docs)
+    completed = 0
+    failed = 0
+    llm_calls = 0
+    prompt_tokens = 0
+    completion_tokens = 0
+    total_tokens = 0
+    total_cost = 0.0
+    durations: list[float] = []
+    llm_latencies: list[float] = []
+    cache_hits = 0
+
+    for doc in docs:
+        status_val = doc.get("status")
+        if status_val in {"awaiting_approval", "approved"}:
+            completed += 1
+        elif status_val == "failed":
+            failed += 1
+
+        metrics = doc.get("metrics")
+        if not isinstance(metrics, Mapping):
+            continue
+        llm_calls += int(metrics.get("llm_calls", 0) or 0)
+        prompt_tokens += int(metrics.get("prompt_tokens", 0) or 0)
+        completion_tokens += int(metrics.get("completion_tokens", 0) or 0)
+        total_tokens += int(metrics.get("total_tokens", 0) or 0)
+        total_cost += float(metrics.get("estimated_cost_usd", 0.0) or 0.0)
+        cache_hits += int(metrics.get("search_cache_hits", 0) or 0)
+        dur = float(metrics.get("total_duration_ms", 0.0) or 0.0)
+        if dur > 0:
+            durations.append(dur)
+        lat = float(metrics.get("llm_latency_ms", 0.0) or 0.0)
+        if lat > 0:
+            llm_latencies.append(lat)
+
+    return ObservabilitySummary(
+        total_analyses=total_analyses,
+        completed_analyses=completed,
+        failed_analyses=failed,
+        total_llm_calls=llm_calls,
+        total_prompt_tokens=prompt_tokens,
+        total_completion_tokens=completion_tokens,
+        total_tokens=total_tokens,
+        total_estimated_cost_usd=round(total_cost, 6),
+        avg_duration_ms=round(sum(durations) / len(durations), 2) if durations else 0.0,
+        avg_llm_latency_ms=(
+            round(sum(llm_latencies) / len(llm_latencies), 2)
+            if llm_latencies
+            else 0.0
+        ),
+        total_search_cache_hits=cache_hits,
     )
 
 

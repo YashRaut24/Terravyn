@@ -1,0 +1,84 @@
+name: Terravyn CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  backend-unit-and-eval:
+    name: Backend Unit Tests & Evals
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install backend dependencies
+        run: pip install -r server/requirements.txt
+      - name: Run backend unit test suite
+        run: python -m unittest discover -s server/tests -v
+      - name: Run evaluation unit tests
+        run: python -m unittest discover -s eval -v
+      - name: Run evaluation benchmark report
+        run: python -m eval.evaluate --output eval/latest-metrics.json
+
+  backend-live-mongodb:
+    name: Live MongoDB Integration Tests
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand(\"ping\").ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install backend dependencies
+        run: pip install -r server/requirements.txt
+      - name: Run live MongoDB integration tests
+        env:
+          RUN_LIVE_MONGODB_TESTS: "true"
+          LIVE_MONGODB_URI: mongodb://127.0.0.1:27017
+        run: python -m unittest server/tests/test_live_integration.py -v
+
+  frontend-test-and-build:
+    name: Frontend Tests & Vite Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Run Vitest suite
+        run: npm test
+      - name: Build production bundle
+        run: npm run build
+
+  docker-build-validation:
+    name: Validate Dockerfiles & Compose
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate docker-compose.yml
+        run: docker compose --env-file .env.example config -q
+      - name: Build backend image
+        run: docker build -f server/Dockerfile .
+      - name: Build frontend image
+        run: docker build -f client/Dockerfile ./client

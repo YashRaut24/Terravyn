@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import threading
+import time
 from typing import Literal
 import httpx
 from dotenv import load_dotenv
@@ -30,6 +31,7 @@ from server.schemas import (
     TraceKind,
 )
 from server.scoring import score_region
+from server.telemetry import TelemetryTracker, telemetry_context, tracked_chat_completion
 from server.tool_router import create_default_router
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -143,6 +145,7 @@ def run_analysis(
 ) -> Analysis:
     """Plan research, run tools, record findings, and return the updated analysis."""
     analysis_lock = threading.RLock()
+    tracker = TelemetryTracker(initial=analysis.metrics)
 
     def check_cancelled() -> None:
         if should_cancel is not None and should_cancel():
@@ -171,6 +174,7 @@ def run_analysis(
                 details=details or {},
             )
             analysis.trace.append(event)
+            analysis.metrics = tracker.snapshot()
             emit(
                 kind,
                 seq=event.seq,
@@ -183,6 +187,28 @@ def run_analysis(
                 details=event.details,
                 timestamp=event.timestamp.isoformat(),
             )
+
+    with telemetry_context(tracker):
+        try:
+            return _run_analysis_impl(
+                analysis=analysis,
+                analysis_lock=analysis_lock,
+                tracker=tracker,
+                check_cancelled=check_cancelled,
+                record_trace=record_trace,
+            )
+        finally:
+            analysis.metrics = tracker.finish()
+
+
+def _run_analysis_impl(
+    *,
+    analysis: Analysis,
+    analysis_lock: threading.RLock,
+    tracker: TelemetryTracker,
+    check_cancelled: Callable[[], None],
+    record_trace: Callable[..., None],
+) -> Analysis:
 
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
@@ -206,7 +232,9 @@ def run_analysis(
             details={"regions": [item.region for item in plan.regions]},
         )
     else:
-        plan_response = client.chat.completions.create(
+        plan_response = tracked_chat_completion(
+            client,
+            stage="planning",
             model=model,
             max_completion_tokens=1024,
             messages=[
@@ -285,12 +313,13 @@ def run_analysis(
             if already_scored:
                 return
             check_cancelled()
-            region_score = score_region(
-                analysis,
-                state,
-                client=client,
-                model=model,
-            )
+            with tracker.stage("scoring"):
+                region_score = score_region(
+                    analysis,
+                    state,
+                    client=client,
+                    model=model,
+                )
             with analysis_lock:
                 analysis.region_scores[region_plan.region] = region_score
                 record_trace(
@@ -401,7 +430,9 @@ def run_analysis(
 
             while True:
                 check_cancelled()
-                response = client.chat.completions.create(
+                response = tracked_chat_completion(
+                    client,
+                    stage="research",
                     model=model,
                     messages=messages,
                     max_completion_tokens=512,
@@ -588,6 +619,7 @@ def run_analysis(
                             },
                         )
 
+                    tool_start = time.perf_counter()
                     try:
                         if json_error is not None:
                             raise json_error
@@ -702,6 +734,7 @@ def run_analysis(
                                 ],
                             )
 
+                    tracker.record_tool_call((time.perf_counter() - tool_start) * 1000.0)
                     is_empty_result = has_empty_tool_result(result)
                     empty_tool_result_seen = (
                         empty_tool_result_seen or is_empty_result
@@ -843,12 +876,13 @@ def run_analysis(
                 )
 
         check_cancelled()
-        region_score = score_region(
-            analysis,
-            state,
-            client=client,
-            model=model,
-        )
+        with tracker.stage("scoring"):
+            region_score = score_region(
+                analysis,
+                state,
+                client=client,
+                model=model,
+            )
         with analysis_lock:
             analysis.region_scores[region_plan.region] = region_score
             record_trace(
@@ -903,7 +937,8 @@ def run_analysis(
         }
 
     check_cancelled()
-    analysis.comparison = compare_regions(analysis)
+    with tracker.stage("comparison"):
+        analysis.comparison = compare_regions(analysis)
     record_trace(
         "decision",
         "comparison_completed",
@@ -918,15 +953,17 @@ def run_analysis(
         },
     )
     check_cancelled()
-    analysis.report = apply_source_rule(
-        write_plan(
+    with tracker.stage("report"):
+        analysis.report = apply_source_rule(
+            write_plan(
+                analysis,
+                client=client,
+                model=model,
+            ),
             analysis,
-            client=client,
-            model=model,
-        ),
-        analysis,
-    )
+        )
     analysis.status = "awaiting_approval"
+    analysis.metrics = tracker.finish()
     record_trace(
         "decision",
         "report_completed",
@@ -937,6 +974,7 @@ def run_analysis(
         details={
             "status": analysis.status,
             "recommended_region": analysis.report.recommended_region,
+            "metrics": analysis.metrics.model_dump(mode="json"),
         },
     )
     return analysis

@@ -42,11 +42,15 @@ class EvaluationScenarioTests(unittest.TestCase):
         self.assertEqual(summary.total_recovery_successes, summary.total_recovery_triggers)
         self.assertEqual(summary.recovery_rate, 1.0)
 
+        self.assertGreater(summary.total_llm_calls, 0)
+        self.assertGreaterEqual(summary.total_duration_ms, 0.0)
+
         rendered = format_report(summary)
         self.assertIn("Task Success:", rendered)
         self.assertIn("Groundedness:", rendered)
         self.assertIn("Steps / Region:", rendered)
         self.assertIn("Recovery:", rendered)
+        self.assertIn("Latency & Cost:", rendered)
 
     def test_evaluation_cli_writes_json_metrics_file(self):
         with tempfile.TemporaryDirectory() as tmpdir:

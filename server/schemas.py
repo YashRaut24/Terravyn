@@ -152,6 +152,20 @@ class TraceEvent(Schema):
     )
 
 
+class UsageMetrics(Schema):
+    llm_calls: int = Field(default=0, ge=0)
+    prompt_tokens: int = Field(default=0, ge=0)
+    completion_tokens: int = Field(default=0, ge=0)
+    total_tokens: int = Field(default=0, ge=0)
+    estimated_cost_usd: float = Field(default=0.0, ge=0.0)
+    tool_calls: int = Field(default=0, ge=0)
+    search_cache_hits: int = Field(default=0, ge=0)
+    total_duration_ms: float = Field(default=0.0, ge=0.0)
+    llm_latency_ms: float = Field(default=0.0, ge=0.0)
+    stage_durations_ms: dict[str, float] = Field(default_factory=dict)
+    model_usage: dict[str, dict[str, int | float]] = Field(default_factory=dict)
+
+
 class Analysis(Schema):
     id: str = Field(default_factory=lambda: str(uuid4()))
     owner_id: str | None = None
@@ -166,6 +180,7 @@ class Analysis(Schema):
     comparison: RegionComparison | None = None
     report: MarketEntryPlan | None = None
     trace: list[TraceEvent] = Field(default_factory=list)
+    metrics: UsageMetrics = Field(default_factory=UsageMetrics)
     error: str | None = None
     error_code: str | None = None
     feedback: str | None = None
@@ -193,6 +208,9 @@ class AnalysisSummary(Schema):
     error_code: str | None = None
     approved_region: str | None = None
     approved_at: datetime | None = None
+    total_tokens: int = 0
+    estimated_cost_usd: float = 0.0
+    total_duration_ms: float = 0.0
     created_at: datetime
 
 
@@ -302,6 +320,21 @@ class WhatIfResponse(Schema):
     report: MarketEntryPlan | None = None
     new_findings_count: int = 0
     saved: bool = False
+    metrics: UsageMetrics | None = None
+
+
+class ObservabilitySummary(Schema):
+    total_analyses: int = 0
+    completed_analyses: int = 0
+    failed_analyses: int = 0
+    total_llm_calls: int = 0
+    total_prompt_tokens: int = 0
+    total_completion_tokens: int = 0
+    total_tokens: int = 0
+    total_estimated_cost_usd: float = 0.0
+    avg_duration_ms: float = 0.0
+    avg_llm_latency_ms: float = 0.0
+    total_search_cache_hits: int = 0
 
 
 class UserPublic(Schema):

@@ -15,6 +15,8 @@ import httpx
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field
 
+from server.telemetry import get_current_tracker
+
 if TYPE_CHECKING:
     from pymongo.database import Database
 
@@ -280,6 +282,9 @@ def web_search(arguments: WebSearchInput) -> dict[str, object]:
     if cache_enabled:
         cached = _search_cache.get(arguments.query, arguments.max_results)
         if cached is not None:
+            tracker = get_current_tracker()
+            if tracker is not None:
+                tracker.record_cache_hit()
             return {
                 "query": arguments.query,
                 "results": cached,

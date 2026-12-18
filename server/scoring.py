@@ -10,6 +10,11 @@ from groq import Groq
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from server.prompts import SYSTEM_PROMPT, build_scoring_prompt
+from server.telemetry import (
+    TelemetryTracker,
+    telemetry_context,
+    tracked_chat_completion,
+)
 from server.schemas import (
     AgentState,
     Analysis,
@@ -178,7 +183,9 @@ def score_region(
     last_error = "Scoring response was empty"
 
     for attempt in range(MAX_SCORING_RETRIES + 1):
-        response = client.chat.completions.create(
+        response = tracked_chat_completion(
+            client,
+            stage="scoring",
             model=model,
             max_completion_tokens=1024,
             messages=messages,
@@ -300,7 +307,9 @@ def _research_price_band_topic(
         'Return only valid JSON: {"claim":"...","evidence":"...","source_url":null,"confidence":"low|medium|high","open_gaps":[]}'
     )
     try:
-        response = active_client.chat.completions.create(
+        response = tracked_chat_completion(
+            active_client,
+            stage="what_if_research",
             model=active_model,
             max_completion_tokens=400,
             messages=[
@@ -366,6 +375,7 @@ def simulate_what_if_pricing(
     )
 
     resolved_client, resolved_model = _resolve_groq_client(client, model)
+    sim_tracker = TelemetryTracker()
 
     def _simulate_one(region: str) -> tuple[str, RegionScore, int]:
         state = simulated_states.get(region)
@@ -398,48 +408,53 @@ def simulate_what_if_pricing(
         return region, score, added
 
     new_findings_count = 0
-    if len(analysis.regions) <= 1:
-        for region in analysis.regions:
-            scored_region, score, added = _simulate_one(region)
-            simulated_scores[scored_region] = score
-            new_findings_count += added
-    else:
-        max_workers = min(len(analysis.regions), 5)
-        with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = [
-                executor.submit(contextvars.copy_context().run, _simulate_one, region)
-                for region in analysis.regions
-            ]
-            first_error: BaseException | None = None
-            results_by_region: dict[str, tuple[RegionScore, int]] = {}
-            for future in futures:
-                try:
-                    scored_region, score, added = future.result()
-                    results_by_region[scored_region] = (score, added)
-                except BaseException as exc:
-                    if first_error is None:
-                        first_error = exc
-            if first_error is not None:
-                raise first_error
-        for region in analysis.regions:
-            score, added = results_by_region[region]
-            simulated_scores[region] = score
-            new_findings_count += added
+    with telemetry_context(sim_tracker):
+        if len(analysis.regions) <= 1:
+            for region in analysis.regions:
+                scored_region, score, added = _simulate_one(region)
+                simulated_scores[scored_region] = score
+                new_findings_count += added
+        else:
+            max_workers = min(len(analysis.regions), 5)
+            with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                futures = [
+                    executor.submit(contextvars.copy_context().run, _simulate_one, region)
+                    for region in analysis.regions
+                ]
+                first_error: BaseException | None = None
+                results_by_region: dict[str, tuple[RegionScore, int]] = {}
+                for future in futures:
+                    try:
+                        scored_region, score, added = future.result()
+                        results_by_region[scored_region] = (score, added)
+                    except BaseException as exc:
+                        if first_error is None:
+                            first_error = exc
+                if first_error is not None:
+                    raise first_error
+            for region in analysis.regions:
+                score, added = results_by_region[region]
+                simulated_scores[region] = score
+                new_findings_count += added
 
-    comparison = compare_regions(simulated)
-    simulated.comparison = comparison
+        with sim_tracker.stage("comparison"):
+            comparison = compare_regions(simulated)
+        simulated.comparison = comparison
 
-    regenerated_report: MarketEntryPlan | None = None
-    if regenerate_report:
-        regenerated_report = apply_source_rule(
-            write_plan(
-                simulated,
-                client=resolved_client,
-                model=resolved_model,
-            ),
-            simulated,
-        )
-        simulated.report = regenerated_report
+        regenerated_report: MarketEntryPlan | None = None
+        if regenerate_report:
+            with sim_tracker.stage("report"):
+                regenerated_report = apply_source_rule(
+                    write_plan(
+                        simulated,
+                        client=resolved_client,
+                        model=resolved_model,
+                    ),
+                    simulated,
+                )
+            simulated.report = regenerated_report
+
+    sim_metrics = sim_tracker.finish()
 
     region_results: list[WhatIfRegionResult] = []
     for row in comparison.regions:
@@ -467,6 +482,7 @@ def simulate_what_if_pricing(
         report=regenerated_report,
         new_findings_count=new_findings_count,
         saved=False,
+        metrics=sim_metrics,
     )
     return response, simulated
 

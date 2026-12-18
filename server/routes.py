@@ -30,6 +30,7 @@ from server.db import (
     TRACES_COLLECTION,
     delete_analysis_from_db,
     get_database,
+    get_observability_summary_from_db,
     list_analysis_summaries_from_db,
     load_analysis,
     load_stream_bootstrap_async,
@@ -57,6 +58,7 @@ from server.schemas import (
     AnalysisStatus,
     ApproveAnalysisRequest,
     CreateAnalysisRequest,
+    ObservabilitySummary,
     RejectAnalysisRequest,
     RerunAnalysisRequest,
     TraceEvent,
@@ -370,6 +372,21 @@ def execute_analysis(
             if is_cancelled():
                 return load_analysis(db, analysis_id) or analysis
             save_analysis(db, analysis)
+            logger.info(
+                "Analysis telemetry %s",
+                json.dumps(
+                    {
+                        "analysis_id": analysis.id,
+                        "status": analysis.status,
+                        "duration_ms": analysis.metrics.total_duration_ms,
+                        "llm_calls": analysis.metrics.llm_calls,
+                        "total_tokens": analysis.metrics.total_tokens,
+                        "estimated_cost_usd": analysis.metrics.estimated_cost_usd,
+                        "search_cache_hits": analysis.metrics.search_cache_hits,
+                    },
+                    sort_keys=True,
+                ),
+            )
             broker.publish(
                 analysis_id,
                 "status_changed",
@@ -495,6 +512,15 @@ def list_analyses(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
+
+
+@router.get("/observability", response_model=ObservabilitySummary)
+def get_observability(
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> ObservabilitySummary:
+    """Return aggregated token-cost, cache-hit, and latency telemetry for current user."""
+    return get_observability_summary_from_db(db, owner_id=current_user.id)
 
 
 @router.get("/{analysis_id}", response_model=Analysis)
