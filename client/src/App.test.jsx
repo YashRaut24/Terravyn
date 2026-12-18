@@ -176,4 +176,161 @@ describe("App end-to-end user workflows", () => {
       ).toBeInTheDocument()
     );
   });
+
+  it("restores /analyses/:id and /history routes on refresh and browser popstate", async () => {
+    const user = userEvent.setup();
+    const olderTarget = makeAnalysis({
+      id: "deep-id-42",
+      product: "Deep Linked Product",
+      status: "approved",
+    });
+    const newestSummary = makeAnalysis({
+      id: "newest-1",
+      product: "Newest Summary",
+      status: "awaiting_approval",
+    });
+
+    window.history.replaceState({}, "", "/analyses/deep-id-42");
+    api.setAuthToken("valid-token");
+    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
+    vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
+    vi.spyOn(api, "listAnalyses").mockResolvedValue({
+      items: [newestSummary],
+      next_cursor: null,
+      has_more: false,
+    });
+    vi.spyOn(api, "getAnalysis").mockResolvedValue(olderTarget);
+
+    render(<App />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Decision Approved")).toBeInTheDocument()
+    );
+    expect(screen.getByText("Live Research Trace — Deep Linked Product")).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/analyses/deep-id-42");
+
+    await user.click(screen.getByRole("button", { name: /History \(2\)/ }));
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/history")
+    );
+    expect(screen.getByText("Analysis History")).toBeInTheDocument();
+
+    act(() => {
+      window.history.replaceState({}, "", "/analyses/deep-id-42");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.getByText("Live Research Trace — Deep Linked Product")
+      ).toBeInTheDocument()
+    );
+  });
+
+  it("hydrates mid-run scores immediately and resumes SSE with after_seq after tab switch", async () => {
+    const user = userEvent.setup();
+    const activeRun = makeAnalysis({
+      id: "live-1",
+      product: "Trail Bottle",
+      status: "running",
+      region_scores: {},
+      comparison: null,
+      report: null,
+      trace: [],
+    });
+    const partialRefreshed = makeAnalysis({
+      id: "live-1",
+      product: "Trail Bottle",
+      status: "running",
+      comparison: null,
+      report: null,
+      region_scores: {
+        "North America": makeAnalysis().region_scores["North America"],
+      },
+      trace: [
+        {
+          id: "t-5",
+          seq: 5,
+          kind: "decision",
+          stage: "region_scored",
+          region: "North America",
+          summary: "Scored North America: 82.50/100.",
+          details: {},
+          timestamp: "2026-12-01T10:07:00Z",
+        },
+      ],
+    });
+
+    api.setAuthToken("valid-token");
+    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
+    vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
+    vi.spyOn(api, "listAnalyses").mockResolvedValue({
+      items: [activeRun],
+      next_cursor: null,
+      has_more: false,
+    });
+    vi.spyOn(api, "getAnalysis")
+      .mockResolvedValueOnce(activeRun)
+      .mockResolvedValueOnce(partialRefreshed);
+
+    render(<App />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Research In Progress")).toBeInTheDocument()
+    );
+    expect(
+      screen.getByText(/Researching regions and calculating weighted scores/)
+    ).toBeInTheDocument();
+
+    const firstStream = MockEventSource.instances[0];
+    expect(firstStream.url).toBe(
+      "/api/analyses/live-1/stream?token=valid-token"
+    );
+
+    await act(async () => {
+      firstStream.emit("decision", {
+        seq: 5,
+        kind: "decision",
+        stage: "region_scored",
+        region: "North America",
+        summary: "Scored North America: 82.50/100.",
+        details: {
+          status: "completed",
+          overall_score: 82.5,
+          topic_scores: {
+            demand: 84.5,
+            competitors: 78.5,
+            regulations: 82.5,
+            distribution: 81.5,
+          },
+          cited_finding_ids: ["f-north-america-demand"],
+        },
+      });
+    });
+
+    await waitFor(() =>
+      expect(screen.getByText("82.50 / 100")).toBeInTheDocument()
+    );
+    expect(
+      screen.getByText(
+        /Scoring in progress \(1 of 2 regions complete\) — awaiting: Western Europe/
+      )
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /History \(1\)/ }));
+    await waitFor(() =>
+      expect(screen.getByText("Analysis History")).toBeInTheDocument()
+    );
+
+    await user.click(screen.getByRole("button", { name: "Workspace" }));
+    await waitFor(() =>
+      expect(screen.getByText("Research In Progress")).toBeInTheDocument()
+    );
+
+    const reconnectedStream =
+      MockEventSource.instances[MockEventSource.instances.length - 1];
+    expect(reconnectedStream.url).toBe(
+      "/api/analyses/live-1/stream?after_seq=5&token=valid-token"
+    );
+  });
 });

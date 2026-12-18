@@ -36,7 +36,7 @@ describe("LiveTraceView", () => {
 
     expect(MockEventSource.instances).toHaveLength(1);
     const source = MockEventSource.instances[0];
-    expect(source.url).toBe("/api/analyses/analysis-1/stream");
+    expect(source.url).toBe("/api/analyses/analysis-1/stream?after_seq=1");
     expect(screen.getByText("Live streaming")).toBeInTheDocument();
 
     act(() => {
@@ -52,21 +52,21 @@ describe("LiveTraceView", () => {
       source.emit("decision", {
         seq: 3,
         kind: "decision",
-        stage: "region_scored",
+        stage: "region_completed",
         region: "Western Europe",
         topic: "regulations",
-        summary: "Scored Western Europe",
+        summary: "Completed Western Europe research",
         details: {},
       });
     });
 
     expect(screen.getByText("Searching NA demand")).toBeInTheDocument();
-    expect(screen.getByText("Scored Western Europe")).toBeInTheDocument();
+    expect(screen.getByText("Completed Western Europe research")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "action (1)" }));
     expect(screen.getByText("Searching NA demand")).toBeInTheDocument();
     expect(
-      screen.queryByText("Scored Western Europe")
+      screen.queryByText("Completed Western Europe research")
     ).not.toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText(/Region:/), "Western Europe");
@@ -74,7 +74,7 @@ describe("LiveTraceView", () => {
       screen.getByText("No trace events match the current filter.")
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Clear Filters" }));
-    expect(screen.getByText("Scored Western Europe")).toBeInTheDocument();
+    expect(screen.getByText("Completed Western Europe research")).toBeInTheDocument();
 
     await act(async () => {
       source.emit("done", { status: "awaiting_approval" });
@@ -125,5 +125,116 @@ describe("LiveTraceView", () => {
     );
     expect(MockEventSource.instances).toHaveLength(0);
     expect(screen.getByText("Trace complete")).toBeInTheDocument();
+  });
+
+  it("connects with after_seq matching last known trace event and resets across analysis switches", () => {
+    const runOne = makeAnalysis({
+      id: "run-1",
+      status: "running",
+      trace: [
+        {
+          id: "t-1",
+          seq: 1,
+          kind: "plan",
+          stage: "research_plan",
+          summary: "Step 1",
+          details: {},
+          timestamp: "2026-12-01T10:05:00Z",
+        },
+        {
+          id: "t-3",
+          seq: 3,
+          kind: "action",
+          stage: "tool_call",
+          summary: "Step 3",
+          details: {},
+          timestamp: "2026-12-01T10:05:10Z",
+        },
+      ],
+    });
+    const runTwo = makeAnalysis({
+      id: "run-2",
+      status: "running",
+      trace: [],
+    });
+
+    const { rerender } = render(
+      <LiveTraceView analysis={runOne} onAnalysisUpdate={vi.fn()} />
+    );
+    expect(MockEventSource.instances[0].url).toBe(
+      "/api/analyses/run-1/stream?after_seq=3"
+    );
+
+    rerender(<LiveTraceView analysis={runTwo} onAnalysisUpdate={vi.fn()} />);
+    expect(MockEventSource.instances[1].url).toBe(
+      "/api/analyses/run-2/stream"
+    );
+  });
+
+  it("hydrates mid-run region scores immediately on region_scored before done", async () => {
+    const active = makeAnalysis({
+      id: "run-mid",
+      status: "running",
+      region_scores: {},
+      comparison: null,
+      report: null,
+      trace: [],
+    });
+    const fullPartial = makeAnalysis({
+      id: "run-mid",
+      status: "running",
+      region_scores: {
+        "North America": active.agent_states["North America"]
+          ? makeAnalysis().region_scores["North America"]
+          : {},
+      },
+      comparison: null,
+      report: null,
+    });
+    const getSpy = vi
+      .spyOn(api, "getAnalysis")
+      .mockResolvedValueOnce(fullPartial);
+    const onAnalysisUpdate = vi.fn();
+
+    render(
+      <LiveTraceView analysis={active} onAnalysisUpdate={onAnalysisUpdate} />
+    );
+
+    const source = MockEventSource.instances[0];
+    await act(async () => {
+      source.emit("decision", {
+        seq: 4,
+        kind: "decision",
+        stage: "region_scored",
+        region: "North America",
+        summary: "Scored North America: 81.25/100.",
+        details: {
+          status: "completed",
+          overall_score: 81.25,
+          topic_scores: {
+            demand: 85,
+            competitors: 78,
+            regulations: 80,
+            distribution: 80,
+          },
+          cited_finding_ids: ["f-north-america-demand"],
+        },
+      });
+    });
+
+    expect(onAnalysisUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "run-mid",
+        region_scores: expect.objectContaining({
+          "North America": expect.objectContaining({
+            overall_score: 81.25,
+          }),
+        }),
+      })
+    );
+    await waitFor(() => {
+      expect(getSpy).toHaveBeenCalledWith("run-mid");
+      expect(onAnalysisUpdate).toHaveBeenCalledWith(fullPartial);
+    });
   });
 });

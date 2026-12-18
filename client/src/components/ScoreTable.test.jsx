@@ -68,4 +68,23 @@ describe("ScoreTable", () => {
       screen.queryByText("High customer willingness to pay.")
     ).not.toBeInTheDocument();
   });
+
+  it("displays scored regions immediately while remaining regions are still running", () => {
+    const base = makeAnalysis();
+    const partial = makeAnalysis({
+      status: "running",
+      comparison: null,
+      report: null,
+      region_scores: {
+        "North America": base.region_scores["North America"],
+      },
+    });
+
+    render(<ScoreTable analysis={partial} />);
+
+    expect(screen.getByText("82.50 / 100")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Scoring in progress (1 of 2 regions complete) — awaiting: Western Europe"
+    );
+  });
 });

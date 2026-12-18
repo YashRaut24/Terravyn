@@ -49,6 +49,7 @@ if (typeof window !== "undefined") {
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
+  window.history.replaceState({}, "", "/");
   MockEventSource.instances = [];
   vi.restoreAllMocks();
 });

@@ -20,15 +20,61 @@ import { ScoreTable } from "./components/ScoreTable";
 import { WhatIfPricing } from "./components/WhatIfPricing";
 import { getErrorMessage } from "./utils/errors";
 
+function normalizePathname(pathname) {
+  const raw = String(pathname || "/").trim();
+  if (!raw || raw === "/") return "/";
+  return raw.replace(/\/+$/, "") || "/";
+}
+
+export function parseAppRoute(pathname) {
+  const normalized = normalizePathname(pathname);
+  if (normalized === "/history") {
+    return { page: "history", analysisId: null };
+  }
+  const match = normalized.match(/^\/analyses\/([^/]+)$/);
+  if (match) {
+    try {
+      const decoded = decodeURIComponent(match[1]).trim();
+      if (decoded) {
+        return { page: "workspace", analysisId: decoded };
+      }
+    } catch {
+      return { page: "workspace", analysisId: null };
+    }
+  }
+  return { page: "workspace", analysisId: null };
+}
+
+function buildAnalysisPath(analysisId) {
+  return `/analyses/${encodeURIComponent(analysisId)}`;
+}
+
+function navigateHistory(path, { replace = false } = {}) {
+  if (typeof window === "undefined") return;
+  const target = normalizePathname(path);
+  const current = normalizePathname(window.location.pathname);
+  if (target === current) return;
+  if (replace) {
+    window.history.replaceState({}, "", target);
+  } else {
+    window.history.pushState({}, "", target);
+  }
+}
+
 export function App() {
+  const [initialRoute] = useState(() =>
+    parseAppRoute(
+      typeof window !== "undefined" ? window.location.pathname : "/"
+    )
+  );
   const [connection, setConnection] = useState("checking");
   const [user, setUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [sessionNotice, setSessionNotice] = useState(null);
   const [signingOut, setSigningOut] = useState(false);
   const [analyses, setAnalyses] = useState([]);
-  const [selectedId, setSelectedId] = useState(null);
-  const [page, setPage] = useState("workspace");
+  const [selectedId, setSelectedId] = useState(initialRoute.analysisId);
+  const [page, setPage] = useState(initialRoute.page);
   const [initialLoading, setInitialLoading] = useState(false);
   const [initialError, setInitialError] = useState(null);
   const [loadingSelection, setLoadingSelection] = useState(false);
@@ -37,23 +83,40 @@ export function App() {
   const loadUserAnalyses = useCallback(async () => {
     setInitialLoading(true);
     setInitialError(null);
+    setSelectionError(null);
+    const route = parseAppRoute(window.location.pathname);
+    setPage(route.page);
+
     try {
       const pageData = await listAnalyses({ limit: 20 });
       const items = pageData?.items ?? [];
       setAnalyses(items);
-      const nextSelectedId = items[0]?.id ?? null;
-      setSelectedId((prev) =>
-        prev && items.some((item) => item.id === prev) ? prev : nextSelectedId
-      );
+
       const targetId =
-        items.some((item) => item.id === nextSelectedId) ? nextSelectedId : null;
+        route.page === "workspace"
+          ? route.analysisId ?? items[0]?.id ?? null
+          : items[0]?.id ?? null;
+
+      setSelectedId(targetId);
+
+      if (route.page === "workspace" && !route.analysisId && targetId) {
+        navigateHistory(buildAnalysisPath(targetId), { replace: true });
+      }
+
       if (targetId) {
         try {
           const full = await getAnalysis(targetId);
-          setAnalyses((prev) =>
-            prev.map((item) => (item.id === full.id ? full : item))
-          );
+          setAnalyses((prev) => {
+            const exists = prev.some((item) => item.id === full.id);
+            if (!exists) {
+              return [full, ...prev];
+            }
+            return prev.map((item) => (item.id === full.id ? full : item));
+          });
         } catch (detailErr) {
+          if (route.analysisId) {
+            setSelectedId(null);
+          }
           setSelectionError(
             getErrorMessage(detailErr, "Failed to load selected analysis details.")
           );
@@ -124,12 +187,13 @@ export function App() {
 
   const handleAuthenticated = useCallback(
     async (authData) => {
+      const route = parseAppRoute(window.location.pathname);
       setUser(authData.user);
       setSessionNotice(null);
       setInitialError(null);
       setSelectionError(null);
       setConnection("connected");
-      setPage("workspace");
+      setPage(route.page);
       await loadUserAnalyses();
     },
     [loadUserAnalyses]
@@ -144,6 +208,7 @@ export function App() {
       setAnalyses([]);
       setSelectedId(null);
       setPage("workspace");
+      navigateHistory("/", { replace: true });
       setInitialError(null);
       setSelectionError(null);
       setSessionNotice(null);
@@ -158,6 +223,7 @@ export function App() {
     ]);
     setSelectedId(analysis.id);
     setPage("workspace");
+    navigateHistory(buildAnalysisPath(analysis.id));
     setConnection("connected");
     setInitialError(null);
     setSelectionError(null);
@@ -173,15 +239,54 @@ export function App() {
     });
   }, []);
 
+  const handleTraceEvent = useCallback((analysisId, traceEvent) => {
+    setAnalyses((prev) =>
+      prev.map((item) => {
+        if (item.id !== analysisId) return item;
+        const existing = item.trace ?? [];
+        if (existing.some((ev) => ev.seq === traceEvent.seq)) {
+          return item;
+        }
+        return {
+          ...item,
+          trace: [...existing, traceEvent].sort((a, b) => a.seq - b.seq),
+        };
+      })
+    );
+  }, []);
+
   const handleAnalysesLoaded = useCallback((items, replaceAll) => {
     const mergeItem = (existing, incoming) => {
       if (!existing) return incoming;
+      const incomingTraceLen = incoming.trace?.length ?? 0;
+      const existingTraceLen = existing.trace?.length ?? 0;
       const incomingIsSummary =
         incoming.agent_states === undefined &&
         incoming.report === undefined &&
         incoming.trace === undefined;
-      if (incomingIsSummary) {
-        return { ...existing, ...incoming };
+      const preserveHydrated =
+        incomingIsSummary ||
+        (existingTraceLen > incomingTraceLen &&
+          existing.status === incoming.status);
+      if (preserveHydrated) {
+        return {
+          ...existing,
+          ...incoming,
+          agent_states:
+            Object.keys(incoming.agent_states ?? {}).length > 0
+              ? incoming.agent_states
+              : existing.agent_states,
+          region_scores:
+            Object.keys(incoming.region_scores ?? {}).length > 0
+              ? incoming.region_scores
+              : existing.region_scores,
+          comparison: incoming.comparison ?? existing.comparison,
+          report: incoming.report ?? existing.report,
+          trace:
+            incomingTraceLen >= existingTraceLen
+              ? (incoming.trace ?? existing.trace)
+              : existing.trace,
+        };
       }
       return incoming;
     };
@@ -201,8 +306,12 @@ export function App() {
   }, []);
 
   const handleSelectAnalysis = useCallback(
-    async (analysisId) => {
+    async (analysisId, { pushRoute = true } = {}) => {
       setSelectedId(analysisId);
+      setPage("workspace");
+      if (pushRoute) {
+        navigateHistory(buildAnalysisPath(analysisId));
+      }
       setSelectionError(null);
       setLoadingSelection(true);
       try {
@@ -222,9 +331,16 @@ export function App() {
   const handleAnalysisDeleted = useCallback((deletedId) => {
     setAnalyses((prev) => {
       const remaining = prev.filter((item) => item.id !== deletedId);
-      setSelectedId((prevSelected) =>
-        prevSelected === deletedId ? remaining[0]?.id ?? null : prevSelected
-      );
+      setSelectedId((prevSelected) => {
+        if (prevSelected !== deletedId) return prevSelected;
+        const fallbackId = remaining[0]?.id ?? null;
+        if (parseAppRoute(window.location.pathname).page === "workspace") {
+          navigateHistory(fallbackId ? buildAnalysisPath(fallbackId) : "/", {
+            replace: true,
+          });
+        }
+        return fallbackId;
+      });
       return remaining;
     });
   }, []);
@@ -235,9 +351,34 @@ export function App() {
       setSelectedId(analysis.id);
       setSelectionError(null);
       setPage("workspace");
+      navigateHistory(buildAnalysisPath(analysis.id));
     },
     [handleAnalysisUpdate]
   );
+
+  const openWorkspaceTab = useCallback(() => {
+    setPage("workspace");
+    navigateHistory(selectedId ? buildAnalysisPath(selectedId) : "/");
+  }, [selectedId]);
+
+  const openHistoryTab = useCallback(() => {
+    setPage("history");
+    navigateHistory("/history");
+  }, []);
+
+  useEffect(() => {
+    function handlePopState() {
+      const route = parseAppRoute(window.location.pathname);
+      setPage(route.page);
+      setSelectionError(null);
+      if (route.page === "workspace" && route.analysisId) {
+        void handleSelectAnalysis(route.analysisId, { pushRoute: false });
+      }
+    }
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [handleSelectAnalysis]);
 
   const selectedAnalysis =
     analyses.find((item) => item.id === selectedId) ?? null;
@@ -265,14 +406,14 @@ export function App() {
               <button
                 type="button"
                 className={`nav-tab ${page === "workspace" ? "nav-tab--active" : ""}`}
-                onClick={() => setPage("workspace")}
+                onClick={openWorkspaceTab}
               >
                 Workspace
               </button>
               <button
                 type="button"
                 className={`nav-tab ${page === "history" ? "nav-tab--active" : ""}`}
-                onClick={() => setPage("history")}
+                onClick={openHistoryTab}
               >
                 History ({analyses.length})
               </button>
@@ -375,6 +516,7 @@ export function App() {
               <LiveTraceView
                 analysis={selectedAnalysis}
                 onAnalysisUpdate={handleAnalysisUpdate}
+                onTraceEvent={handleTraceEvent}
               />
             </>
           ) : initialLoading ? (
@@ -401,7 +543,7 @@ export function App() {
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={() => setPage("history")}
+                onClick={openHistoryTab}
               >
                 View All History
               </button>

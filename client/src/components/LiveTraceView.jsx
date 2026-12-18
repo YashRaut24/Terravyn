@@ -1,9 +1,49 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { getAnalysis, getAnalysisStreamUrl } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
 
 const TRACE_KINDS = ["plan", "action", "observation", "decision"];
+const TOPIC_WEIGHTS = {
+  demand: 0.35,
+  competitors: 0.25,
+  regulations: 0.2,
+  distribution: 0.2,
+};
+
+function buildOptimisticRegionScore(traceEvent) {
+  const details = traceEvent?.details ?? {};
+  const region = traceEvent?.region;
+  if (!region || typeof details.overall_score !== "number") {
+    return null;
+  }
+
+  const rawTopics = details.topic_scores ?? {};
+  const topicScores = {};
+  for (const [topic, weight] of Object.entries(TOPIC_WEIGHTS)) {
+    const scoreValue =
+      typeof rawTopics[topic] === "number" ? rawTopics[topic] : 0;
+    topicScores[topic] = {
+      topic,
+      score: scoreValue,
+      weight,
+      weighted_score: Number((scoreValue * weight).toFixed(2)),
+      rationale: "Hydrated live while remaining regions finish research.",
+      finding_ids: [],
+    };
+  }
+
+  return {
+    region,
+    overall_score: details.overall_score,
+    summary: traceEvent.summary || `Scored ${region}.`,
+    topic_scores: topicScores,
+    cited_finding_ids: Array.isArray(details.cited_finding_ids)
+      ? details.cited_finding_ids
+      : [],
+    open_gaps: [],
+  };
+}
 
 function mergeTraceEvents(existing, incoming) {
   const bySeq = new Map();
@@ -52,7 +92,7 @@ function hasDetails(details) {
   return Boolean(details) && Object.keys(details).length > 0;
 }
 
-export function LiveTraceView({ analysis, onAnalysisUpdate }) {
+export function LiveTraceView({ analysis, onAnalysisUpdate, onTraceEvent }) {
   const [events, setEvents] = useState(analysis.trace ?? []);
   const [streamState, setStreamState] = useState("idle");
   const [kindFilter, setKindFilter] = useState("all");
@@ -60,12 +100,40 @@ export function LiveTraceView({ analysis, onAnalysisUpdate }) {
   const [streamError, setStreamError] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
 
+  const analysisRef = useRef(analysis);
+  analysisRef.current = analysis;
+  const onTraceEventRef = useRef(onTraceEvent);
+  onTraceEventRef.current = onTraceEvent;
+  const eventsCacheRef = useRef({
+    analysisId: analysis.id,
+    events: analysis.trace ?? [],
+  });
+
+  if (eventsCacheRef.current.analysisId !== analysis.id) {
+    eventsCacheRef.current = {
+      analysisId: analysis.id,
+      events: analysis.trace ?? [],
+    };
+  }
+
+  function applyTraceMerge(incoming, targetId = analysisRef.current.id) {
+    setEvents((prev) => {
+      const base =
+        eventsCacheRef.current.analysisId === targetId
+          ? eventsCacheRef.current.events
+          : prev;
+      const merged = mergeTraceEvents(base, incoming);
+      eventsCacheRef.current = { analysisId: targetId, events: merged };
+      return merged;
+    });
+  }
+
   async function handleManualRefresh() {
     setRefreshing(true);
     setStreamError(null);
     try {
       const latest = await getAnalysis(analysis.id);
-      setEvents((prev) => mergeTraceEvents(prev, latest.trace ?? []));
+      applyTraceMerge(latest.trace ?? [], latest.id);
       onAnalysisUpdate(latest);
     } catch (err) {
       setStreamError(getErrorMessage(err, "Failed to refresh trace."));
@@ -75,7 +143,9 @@ export function LiveTraceView({ analysis, onAnalysisUpdate }) {
   }
 
   useEffect(() => {
-    setEvents(analysis.trace ?? []);
+    const initial = analysis.trace ?? [];
+    eventsCacheRef.current = { analysisId: analysis.id, events: initial };
+    setEvents(initial);
     setStreamError(null);
     setKindFilter("all");
     setRegionFilter("all");
@@ -83,9 +153,9 @@ export function LiveTraceView({ analysis, onAnalysisUpdate }) {
 
   useEffect(() => {
     if (analysis.trace && analysis.trace.length > 0) {
-      setEvents((prev) => mergeTraceEvents(prev, analysis.trace));
+      applyTraceMerge(analysis.trace, analysis.id);
     }
-  }, [analysis.trace]);
+  }, [analysis.id, analysis.trace]);
 
   const isActiveRun =
     analysis.status === "pending" || analysis.status === "running";
@@ -101,14 +171,21 @@ export function LiveTraceView({ analysis, onAnalysisUpdate }) {
     setStreamState("streaming");
     setStreamError(null);
 
-    const streamUrl = getAnalysisStreamUrl(analysis.id);
+    const knownEvents = mergeTraceEvents(
+      eventsCacheRef.current.analysisId === analysis.id
+        ? eventsCacheRef.current.events
+        : [],
+      analysisRef.current.trace ?? []
+    );
+    const afterSeq = knownEvents[knownEvents.length - 1]?.seq ?? 0;
+    const streamUrl = getAnalysisStreamUrl(analysis.id, afterSeq);
     const source = new EventSource(streamUrl);
 
     function handleSnapshot(event) {
       if (cancelled) return;
       try {
         const snapshot = JSON.parse(event.data);
-        setEvents((prev) => mergeTraceEvents(prev, snapshot.trace ?? []));
+        applyTraceMerge(snapshot.trace ?? [], analysis.id);
         onAnalysisUpdate(snapshot);
       } catch {
         // Ignore malformed snapshot frame
@@ -121,7 +198,55 @@ export function LiveTraceView({ analysis, onAnalysisUpdate }) {
         const payload = JSON.parse(event.data);
         const traceEvent = toTraceEvent(payload);
         if (traceEvent) {
-          setEvents((prev) => mergeTraceEvents(prev, [traceEvent]));
+          applyTraceMerge([traceEvent], analysis.id);
+          onTraceEventRef.current?.(analysis.id, traceEvent);
+
+          if (
+            traceEvent.stage === "region_scored" ||
+            traceEvent.stage === "comparison_completed"
+          ) {
+            const current = analysisRef.current;
+            const optimisticScore = buildOptimisticRegionScore(traceEvent);
+            if (optimisticScore) {
+              const existingState =
+                current.agent_states?.[traceEvent.region] ?? {
+                  region: traceEvent.region,
+                  status: traceEvent.details?.status ?? "completed",
+                  findings: [],
+                  open_gaps: [],
+                };
+              const nextTrace = mergeTraceEvents(
+                current.trace ?? [],
+                [traceEvent]
+              );
+              onAnalysisUpdate({
+                ...current,
+                agent_states: {
+                  ...(current.agent_states ?? {}),
+                  [traceEvent.region]: {
+                    ...existingState,
+                    status: traceEvent.details?.status ?? existingState.status,
+                  },
+                },
+                region_scores: {
+                  ...(current.region_scores ?? {}),
+                  [traceEvent.region]: optimisticScore,
+                },
+                trace: nextTrace,
+              });
+            }
+
+            void getAnalysis(analysis.id)
+              .then((latest) => {
+                if (!cancelled && !finished && latest && typeof latest === "object") {
+                  applyTraceMerge(latest.trace ?? [], analysis.id);
+                  onAnalysisUpdate(latest);
+                }
+              })
+              .catch(() => {
+                // Keep optimistic score/trace hydration when mid-run refresh fails
+              });
+          }
         }
         setStreamState("streaming");
       } catch {
@@ -134,9 +259,7 @@ export function LiveTraceView({ analysis, onAnalysisUpdate }) {
       try {
         const payload = JSON.parse(event.data);
         if (payload.analysis) {
-          setEvents((prev) =>
-            mergeTraceEvents(prev, payload.analysis.trace ?? [])
-          );
+          applyTraceMerge(payload.analysis.trace ?? [], analysis.id);
           onAnalysisUpdate(payload.analysis);
         }
       } catch {
@@ -151,8 +274,8 @@ export function LiveTraceView({ analysis, onAnalysisUpdate }) {
       setStreamState("closed");
       try {
         const latest = await getAnalysis(analysis.id);
-        if (!cancelled) {
-          setEvents((prev) => mergeTraceEvents(prev, latest.trace ?? []));
+        if (!cancelled && latest && typeof latest === "object") {
+          applyTraceMerge(latest.trace ?? [], analysis.id);
           onAnalysisUpdate(latest);
         }
       } catch {
@@ -175,8 +298,8 @@ export function LiveTraceView({ analysis, onAnalysisUpdate }) {
             source.close();
             void getAnalysis(analysis.id)
               .then((latest) => {
-                if (!cancelled) {
-                  setEvents((prev) => mergeTraceEvents(prev, latest.trace ?? []));
+                if (!cancelled && latest && typeof latest === "object") {
+                  applyTraceMerge(latest.trace ?? [], analysis.id);
                   onAnalysisUpdate(latest);
                 }
               })

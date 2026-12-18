@@ -146,6 +146,11 @@ export function ScoreTable({ analysis }) {
   }
 
   const regionScores = analysis.region_scores ?? {};
+  const isRunning =
+    analysis.status === "pending" || analysis.status === "running";
+  const pendingRegions = (analysis.regions ?? []).filter(
+    (region) => !regionScores[region]
+  );
 
   return (
     <section className="card" aria-label="Region score comparison">
@@ -166,6 +171,16 @@ export function ScoreTable({ analysis }) {
           </button>
         )}
       </div>
+
+      {isRunning && pendingRegions.length > 0 && (
+        <div className="state-banner state-banner--loading" role="status">
+          <span className="spinner" aria-hidden="true" />
+          <span>
+            Scoring in progress ({model.rows.length} of {analysis.regions.length}{" "}
+            regions complete) — awaiting: {pendingRegions.join(", ")}
+          </span>
+        </div>
+      )}
 
       {model.rows.length > 1 && (
         <div className="comparison-metrics" aria-label="Comparison summary">
