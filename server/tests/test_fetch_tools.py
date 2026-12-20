@@ -16,7 +16,7 @@ class FetchPageInputTests(unittest.TestCase):
                     FetchPageInput(url=url)
 
     def test_validates_output_length_and_extra_fields(self):
-        for max_chars in (0, 20001):
+        for max_chars in (0, 1001):
             with self.subTest(max_chars=max_chars):
                 with self.assertRaises(ValidationError):
                     FetchPageInput(url="https://example.com", max_chars=max_chars)
@@ -151,6 +151,28 @@ class FetchPageTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "Unsupported page content type"):
             fetch_page(FetchPageInput(url="https://example.com/image.png"))
+
+    @patch("server.fetch_tools.socket.getaddrinfo")
+    @patch("server.fetch_tools.httpx.Client")
+    def test_handles_malformed_content_length_header(
+        self, client_factory, getaddrinfo
+    ):
+        getaddrinfo.return_value = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+        ]
+        response = httpx.Response(
+            200,
+            headers={
+                "content-type": "text/plain; charset=utf-8",
+                "content-length": "not-a-number",
+            },
+            content=b"Safe plain text body",
+            request=httpx.Request("GET", "https://example.com"),
+        )
+        client_factory.return_value = _FakeClient([response])
+
+        result = fetch_page(FetchPageInput(url="https://example.com/note.txt"))
+        self.assertEqual(result["text"], "Safe plain text body")
 
 
 if __name__ == "__main__":

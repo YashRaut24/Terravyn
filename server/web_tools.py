@@ -292,8 +292,8 @@ def web_search(arguments: WebSearchInput) -> dict[str, object]:
 
     response = httpx.post(
         TAVILY_SEARCH_URL,
+        headers={"Authorization": f"Bearer {api_key}"},
         json={
-            "api_key": api_key,
             "query": arguments.query,
             "max_results": arguments.max_results,
             "search_depth": "basic",

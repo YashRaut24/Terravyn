@@ -2,8 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 
 import {
   checkHealth,
-  clearAuthToken,
-  getAuthToken,
   getCurrentUser,
   listAnalyses,
   logoutUser,
@@ -141,20 +139,12 @@ export function App() {
       await checkHealth();
       setConnection("connected");
 
-      if (!getAuthToken()) {
-        setUser(null);
-        setAnalyses([]);
-        setSelectedId(null);
-        return;
-      }
-
       const me = await getCurrentUser();
       setUser(me);
       setSessionNotice(null);
       await loadUserAnalyses();
     } catch (err) {
       if (err?.response?.status === 401) {
-        clearAuthToken();
         setUser(null);
         setAnalyses([]);
         setSelectedId(null);

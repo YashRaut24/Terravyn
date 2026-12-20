@@ -20,6 +20,7 @@ from fastapi import (
 from fastapi.responses import StreamingResponse
 import httpx
 from pydantic import ValidationError
+from pymongo import ReturnDocument
 from pymongo.database import Database
 
 from server.agent import AnalysisCancelledError, run_analysis
@@ -28,6 +29,7 @@ from server.db import (
     ANALYSES_COLLECTION,
     ANALYSIS_JOBS_COLLECTION,
     TRACES_COLLECTION,
+    _deserialize_analysis,
     delete_analysis_from_db,
     get_database,
     get_observability_summary_from_db,
@@ -761,6 +763,51 @@ def apply_approval(
     return event
 
 
+def _atomic_transition_analysis(
+    db: Database,
+    analysis_id: str,
+    owner_id: str,
+    *,
+    allowed_statuses: list[str] | tuple[str, ...] | set[str],
+    updates: dict[str, object],
+    conflict_message: str,
+) -> Analysis:
+    """Atomically transition an owned analysis only if its current status is allowed."""
+    status_list = list(allowed_statuses)
+    status_filter: object = (
+        status_list[0] if len(status_list) == 1 else {"$in": status_list}
+    )
+    updated_doc = db[ANALYSES_COLLECTION].find_one_and_update(
+        {
+            "id": analysis_id,
+            "owner_id": owner_id,
+            "status": status_filter,
+        },
+        {"$set": updates},
+        return_document=ReturnDocument.AFTER,
+    )
+    if updated_doc is None:
+        latest = load_analysis(db, analysis_id)
+        if latest is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Analysis not found",
+            )
+        if latest.owner_id != owner_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have access to this analysis",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=conflict_message.format(status=latest.status),
+        )
+
+    updated = _deserialize_analysis(updated_doc)
+    updated.trace = load_traces(db, analysis_id)
+    return updated
+
+
 @router.post("/{analysis_id}/approve", response_model=Analysis)
 def approve_analysis(
     analysis_id: str,
@@ -769,45 +816,87 @@ def approve_analysis(
     db: Database = Depends(get_database),
     broker: AnalysisEventBroker = Depends(get_event_broker),
 ) -> Analysis:
-    """Approve an owned analysis that is awaiting human approval."""
+    """Atomically approve an owned analysis that is awaiting human approval."""
     analysis = _load_owned_analysis(db, analysis_id, current_user)
+    approved_region = payload.approved_region if payload else None
+    note = payload.note if payload else None
 
-    try:
-        approval_event = apply_approval(
-            analysis,
-            note=payload.note if payload else None,
-            approved_region=payload.approved_region if payload else None,
-        )
-    except ValueError as exc:
+    if analysis.status != "awaiting_approval":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        ) from exc
-    except LookupError as exc:
+            detail=(
+                f"Analysis cannot be approved from status {analysis.status!r}; "
+                "expected 'awaiting_approval'."
+            ),
+        )
+    if approved_region is not None and approved_region not in analysis.regions:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=str(exc),
-        ) from exc
+            detail=(
+                f"Approved region {approved_region!r} is not in requested regions: "
+                f"{analysis.regions}"
+            ),
+        )
 
-    save_trace_event(db, analysis.id, approval_event)
-    save_analysis(db, analysis, sync_traces=False)
+    selected_region = approved_region
+    if selected_region is None:
+        if analysis.report is not None:
+            selected_region = analysis.report.recommended_region
+        elif analysis.comparison is not None:
+            selected_region = analysis.comparison.recommended_region
+
+    approved_at = datetime.now(timezone.utc)
+    updated = _atomic_transition_analysis(
+        db,
+        analysis_id,
+        current_user.id,
+        allowed_statuses={"awaiting_approval"},
+        updates={
+            "status": "approved",
+            "approved_at": approved_at.isoformat(),
+            "approval_note": note,
+            "approved_region": selected_region,
+        },
+        conflict_message=(
+            "Analysis cannot be approved from status {status!r}; "
+            "expected 'awaiting_approval'."
+        ),
+    )
+
+    next_seq = (updated.trace[-1].seq + 1) if updated.trace else 1
+    suffix = f" for {selected_region}" if selected_region else ""
+    approval_event = TraceEvent(
+        seq=next_seq,
+        kind="decision",
+        stage="user_approved",
+        region=selected_region,
+        summary=f"Analysis approved by user{suffix}.",
+        details={
+            "approved_at": approved_at.isoformat(),
+            "approval_note": note,
+            "approved_region": selected_region,
+        },
+    )
+    save_trace_event(db, updated.id, approval_event)
+    updated.trace.append(approval_event)
     broker.publish(
         analysis_id,
         "decision",
-        _trace_sse_payload(analysis.id, analysis.status, approval_event),
+        _trace_sse_payload(updated.id, updated.status, approval_event),
         db=db,
     )
     broker.publish(
         analysis_id,
         "status_changed",
         {
-            "id": analysis.id,
-            "status": analysis.status,
-            "approved_region": analysis.approved_region,
+            "id": updated.id,
+            "status": updated.status,
+            "approved_region": updated.approved_region,
+            "analysis": updated.model_dump(mode="json"),
         },
         db=db,
     )
-    return analysis
+    return updated
 
 
 def apply_rejection(
@@ -849,39 +938,55 @@ def reject_analysis(
     db: Database = Depends(get_database),
     broker: AnalysisEventBroker = Depends(get_event_broker),
 ) -> Analysis:
-    """Reject a completed analysis that is awaiting human approval."""
-    analysis = _load_owned_analysis(db, analysis_id, current_user)
+    """Atomically reject a completed analysis that is awaiting human approval."""
+    reason = payload.reason if payload else None
+    rejected_at = datetime.now(timezone.utc)
+    updated = _atomic_transition_analysis(
+        db,
+        analysis_id,
+        current_user.id,
+        allowed_statuses={"awaiting_approval"},
+        updates={
+            "status": "rejected",
+            "rejected_at": rejected_at.isoformat(),
+            "rejection_reason": reason,
+        },
+        conflict_message=(
+            "Analysis cannot be rejected from status {status!r}; "
+            "expected 'awaiting_approval'."
+        ),
+    )
 
-    try:
-        rejection_event = apply_rejection(
-            analysis,
-            reason=payload.reason if payload else None,
-        )
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        ) from exc
-
-    save_trace_event(db, analysis.id, rejection_event)
-    save_analysis(db, analysis, sync_traces=False)
+    next_seq = (updated.trace[-1].seq + 1) if updated.trace else 1
+    rejection_event = TraceEvent(
+        seq=next_seq,
+        kind="decision",
+        stage="user_rejected",
+        summary="Analysis rejected by user.",
+        details={
+            "rejected_at": rejected_at.isoformat(),
+            "rejection_reason": reason,
+        },
+    )
+    save_trace_event(db, updated.id, rejection_event)
+    updated.trace.append(rejection_event)
     broker.publish(
         analysis_id,
         "decision",
-        _trace_sse_payload(analysis.id, analysis.status, rejection_event),
+        _trace_sse_payload(updated.id, updated.status, rejection_event),
         db=db,
     )
     broker.publish(
         analysis_id,
         "status_changed",
         {
-            "id": analysis.id,
-            "status": analysis.status,
-            "analysis": analysis.model_dump(mode="json"),
+            "id": updated.id,
+            "status": updated.status,
+            "analysis": updated.model_dump(mode="json"),
         },
         db=db,
     )
-    return analysis
+    return updated
 
 
 @router.post("/{analysis_id}/cancel", response_model=Analysis)
@@ -891,22 +996,25 @@ def cancel_analysis(
     db: Database = Depends(get_database),
     broker: AnalysisEventBroker = Depends(get_event_broker),
 ) -> Analysis:
-    """Cancel an active pending or running analysis."""
-    analysis = _load_owned_analysis(db, analysis_id, current_user)
-    if analysis.status not in {"pending", "running"}:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                f"Only pending or running analyses can be cancelled; "
-                f"current status is {analysis.status!r}."
-            ),
-        )
-
+    """Atomically cancel an active pending or running analysis."""
     cancelled_at = datetime.now(timezone.utc)
-    analysis.status = "cancelled"
-    analysis.error_code = "USER_CANCELLED"
-    analysis.error = "Analysis cancelled by user."
-    next_seq = (analysis.trace[-1].seq + 1) if analysis.trace else 1
+    updated = _atomic_transition_analysis(
+        db,
+        analysis_id,
+        current_user.id,
+        allowed_statuses={"pending", "running"},
+        updates={
+            "status": "cancelled",
+            "error_code": "USER_CANCELLED",
+            "error": "Analysis cancelled by user.",
+        },
+        conflict_message=(
+            "Only pending or running analyses can be cancelled; "
+            "current status is {status!r}."
+        ),
+    )
+
+    next_seq = (updated.trace[-1].seq + 1) if updated.trace else 1
     cancel_event = TraceEvent(
         seq=next_seq,
         kind="decision",
@@ -914,10 +1022,8 @@ def cancel_analysis(
         summary="Analysis cancelled by user.",
         details={"cancelled_at": cancelled_at.isoformat()},
     )
-    analysis.trace.append(cancel_event)
-
     db[ANALYSIS_JOBS_COLLECTION].update_one(
-        {"analysis_id": analysis.id},
+        {"analysis_id": updated.id},
         {
             "$set": {
                 "status": "failed",
@@ -927,25 +1033,25 @@ def cancel_analysis(
             }
         },
     )
-    save_trace_event(db, analysis.id, cancel_event)
-    save_analysis(db, analysis, sync_traces=False)
+    save_trace_event(db, updated.id, cancel_event)
+    updated.trace.append(cancel_event)
     broker.publish(
         analysis_id,
         "decision",
-        _trace_sse_payload(analysis.id, analysis.status, cancel_event),
+        _trace_sse_payload(updated.id, updated.status, cancel_event),
         db=db,
     )
     broker.publish(
         analysis_id,
         "status_changed",
         {
-            "id": analysis.id,
-            "status": analysis.status,
-            "analysis": analysis.model_dump(mode="json"),
+            "id": updated.id,
+            "status": updated.status,
+            "analysis": updated.model_dump(mode="json"),
         },
         db=db,
     )
-    return analysis
+    return updated
 
 
 @router.post(
@@ -961,30 +1067,32 @@ def rerun_analysis(
     db: Database = Depends(get_database),
     broker: AnalysisEventBroker = Depends(get_event_broker),
 ) -> Analysis:
-    """Re-run an analysis from scratch with user feedback guiding planning and research."""
-    analysis = _load_owned_analysis(db, analysis_id, current_user)
-    if analysis.status in {"pending", "running"}:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Cannot re-run an active analysis; cancel it first.",
-        )
+    """Atomically re-run a non-active analysis from scratch with user feedback."""
+    updated = _atomic_transition_analysis(
+        db,
+        analysis_id,
+        current_user.id,
+        allowed_statuses=TERMINAL_RUN_STATUSES,
+        updates={
+            "status": "pending",
+            "feedback": payload.feedback,
+            "plan": None,
+            "agent_states": {},
+            "region_scores": {},
+            "comparison": None,
+            "report": None,
+            "error": None,
+            "error_code": None,
+            "approved_at": None,
+            "approved_region": None,
+            "approval_note": None,
+            "rejected_at": None,
+            "rejection_reason": None,
+        },
+        conflict_message="Cannot re-run an active analysis; cancel it first.",
+    )
 
-    analysis.status = "pending"
-    analysis.feedback = payload.feedback
-    analysis.plan = None
-    analysis.agent_states = {}
-    analysis.region_scores = {}
-    analysis.comparison = None
-    analysis.report = None
-    analysis.error = None
-    analysis.error_code = None
-    analysis.approved_at = None
-    analysis.approved_region = None
-    analysis.approval_note = None
-    analysis.rejected_at = None
-    analysis.rejection_reason = None
-
-    next_seq = (analysis.trace[-1].seq + 1) if analysis.trace else 1
+    next_seq = (updated.trace[-1].seq + 1) if updated.trace else 1
     rerun_event = TraceEvent(
         seq=next_seq,
         kind="plan",
@@ -992,14 +1100,12 @@ def rerun_analysis(
         summary="Re-running analysis with user feedback.",
         details={"feedback": payload.feedback},
     )
-    analysis.trace.append(rerun_event)
-
-    save_trace_event(db, analysis.id, rerun_event)
-    save_analysis(db, analysis, sync_traces=False)
-    enqueue_analysis_job(db, analysis.id)
+    save_trace_event(db, updated.id, rerun_event)
+    updated.trace.append(rerun_event)
+    enqueue_analysis_job(db, updated.id)
     if get_worker_mode() == "embedded":
-        background_tasks.add_task(claim_and_execute_analysis, analysis.id, db, broker)
-    return analysis
+        background_tasks.add_task(claim_and_execute_analysis, updated.id, db, broker)
+    return updated
 
 
 @router.delete("/{analysis_id}")
@@ -1008,15 +1114,20 @@ def delete_analysis(
     current_user: UserPublic = Depends(get_current_user),
     db: Database = Depends(get_database),
 ) -> dict[str, str]:
-    """Delete a completed, failed, rejected, or cancelled analysis and its history."""
-    analysis = _load_owned_analysis(db, analysis_id, current_user)
-    if analysis.status in {"pending", "running"}:
+    """Atomically delete a completed, failed, rejected, or cancelled analysis."""
+    deleted = delete_analysis_from_db(
+        db,
+        analysis_id,
+        owner_id=current_user.id,
+        allowed_statuses=TERMINAL_RUN_STATUSES,
+    )
+    if not deleted:
+        _load_owned_analysis(db, analysis_id, current_user)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Cannot delete an active analysis; cancel it first.",
         )
 
-    delete_analysis_from_db(db, analysis_id)
     return {"status": "deleted", "id": analysis_id}
 
 

@@ -3,8 +3,9 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from .auth_routes import router as auth_router
 from .db import (
@@ -16,7 +17,7 @@ from .db import (
     recover_stale_analyses,
 )
 from .queue import AnalysisQueueWorker, get_worker_mode
-from .rate_limit import SlidingWindowRateLimiter
+from .rate_limit import MongoSlidingWindowRateLimiter
 from .routes import AnalysisEventBroker, execute_analysis, router as analyses_router
 from .web_tools import set_shared_search_cache_db
 
@@ -45,7 +46,7 @@ async def lifespan(app: FastAPI):
     broker = AnalysisEventBroker(db=database)
     app.state.database = database
     app.state.event_broker = broker
-    app.state.rate_limiter = SlidingWindowRateLimiter()
+    app.state.rate_limiter = MongoSlidingWindowRateLimiter(database)
     set_shared_search_cache_db(database)
 
     worker: AnalysisQueueWorker | None = None
@@ -83,17 +84,61 @@ async def lifespan(app: FastAPI):
         close_mongo_client()
 
 
+def should_enable_hsts(request: Request) -> bool:
+    """Return True when responses should include Strict-Transport-Security."""
+    raw = os.getenv("SECURITY_HSTS_ENABLED", "").strip().lower()
+    if raw in {"1", "true", "yes", "on"}:
+        return True
+    if raw in {"0", "false", "no", "off"}:
+        return False
+
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").strip()
+    if forwarded_proto:
+        first_proto = forwarded_proto.split(",")[0].strip().lower()
+        return first_proto == "https"
+    return request.url.scheme.lower() == "https"
+
+
+DOCS_PATHS = {"/docs", "/redoc", "/openapi.json"}
+API_CSP_POLICY = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+
 app = FastAPI(title="Terravyn API", lifespan=lifespan)
 
-cors_origins = parse_cors_origins()
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+cors_origins = [origin for origin in parse_cors_origins() if origin != "*"]
 if cors_origins:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins,
-        allow_credentials=False,
+        allow_credentials=True,
         allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["*"],
     )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Attach baseline HTTP security headers to all API responses."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault(
+        "Referrer-Policy",
+        "strict-origin-when-cross-origin",
+    )
+    response.headers.setdefault(
+        "Permissions-Policy",
+        "camera=(), microphone=(), geolocation=()",
+    )
+    if request.url.path not in DOCS_PATHS:
+        response.headers.setdefault("Content-Security-Policy", API_CSP_POLICY)
+    if should_enable_hsts(request):
+        response.headers.setdefault(
+            "Strict-Transport-Security",
+            "max-age=31536000; includeSubDomains",
+        )
+    return response
 
 app.include_router(auth_router)
 app.include_router(analyses_router)

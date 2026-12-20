@@ -78,4 +78,52 @@ describe("ReportView", () => {
     );
     expect(screen.getByRole("button", { name: "Copied!" })).toBeInTheDocument();
   });
+
+  it("blocks unsafe non-http(s) and malformed source_url values from rendering as links", () => {
+    const analysis = makeAnalysis();
+    const naFindings = analysis.agent_states["North America"].findings;
+    const weFindings = analysis.agent_states["Western Europe"].findings;
+    naFindings[0] = {
+      ...naFindings[0],
+      source_url: "javascript:alert(1)",
+    };
+    weFindings[0] = {
+      ...weFindings[0],
+      source_url: "data:text/html,<script>alert(1)</script>",
+    };
+
+    render(<ReportView analysis={analysis} />);
+
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
+    expect(
+      screen.getAllByText("Source: Invalid URL omitted").length
+    ).toBeGreaterThanOrEqual(2);
+    expect(
+      screen.getAllByText("Invalid or unsupported URL omitted")
+    ).toHaveLength(2);
+  });
+
+  it("allows valid http and https source_url values as external links", () => {
+    const analysis = makeAnalysis();
+    const naFindings = analysis.agent_states["North America"].findings;
+    const weFindings = analysis.agent_states["Western Europe"].findings;
+    naFindings[0] = {
+      ...naFindings[0],
+      source_url: "https://example.com/report",
+    };
+    weFindings[0] = {
+      ...weFindings[0],
+      source_url: "http://docs.example.org/entry",
+    };
+
+    render(<ReportView analysis={analysis} />);
+
+    const links = screen.getAllByRole("link");
+    expect(links.length).toBeGreaterThanOrEqual(2);
+    for (const link of links) {
+      expect(link.getAttribute("href")).toMatch(/^https?:\/\//);
+      expect(link).toHaveAttribute("rel", "noreferrer noopener");
+      expect(link).toHaveAttribute("target", "_blank");
+    }
+  });
 });

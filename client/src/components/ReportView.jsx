@@ -11,6 +11,21 @@ function buildFindingsMap(analysis) {
   return map;
 }
 
+function getSafeExternalUrl(rawUrl) {
+  if (typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function formatSourceLabel(url) {
   try {
     const parsed = new URL(url);
@@ -28,6 +43,8 @@ function formatTimestamp(iso) {
 }
 
 function ClaimItem({ claim, finding }) {
+  const safeUrl = finding ? getSafeExternalUrl(finding.source_url) : null;
+
   return (
     <li className="report-claim-item">
       <div className="report-claim-main">
@@ -40,16 +57,20 @@ function ClaimItem({ claim, finding }) {
         {finding ? (
           <>
             <span className="trace-meta-tag">{finding.topic}</span>
-            {finding.source_url ? (
+            {safeUrl ? (
               <a
-                href={finding.source_url}
+                href={safeUrl}
                 target="_blank"
                 rel="noreferrer noopener"
                 className="source-link"
-                title={finding.source_url}
+                title={safeUrl}
               >
-                Source: {formatSourceLabel(finding.source_url)} ↗
+                Source: {formatSourceLabel(safeUrl)} ↗
               </a>
+            ) : finding.source_url ? (
+              <span className="source-text">
+                Source: Invalid URL omitted
+              </span>
             ) : (
               <span className="source-text">
                 Source: Tool evidence (no URL)
@@ -278,37 +299,44 @@ export function ReportView({ analysis }) {
             <div className="report-section">
               <h3>Cited Sources ({citedFindings.length})</h3>
               <ol className="sources-list">
-                {citedFindings.map((finding) => (
-                  <li key={finding.id} className="source-item">
-                    <div className="source-item-top">
-                      <div className="trace-item-badges">
-                        <span className="trace-meta-tag">{finding.region}</span>
-                        <span className="trace-meta-tag">{finding.topic}</span>
-                        <span
-                          className={`confidence-pill confidence-pill--${finding.confidence}`}
-                        >
-                          {finding.confidence} confidence
-                        </span>
+                {citedFindings.map((finding) => {
+                  const safeSourceUrl = getSafeExternalUrl(finding.source_url);
+                  return (
+                    <li key={finding.id} className="source-item">
+                      <div className="source-item-top">
+                        <div className="trace-item-badges">
+                          <span className="trace-meta-tag">{finding.region}</span>
+                          <span className="trace-meta-tag">{finding.topic}</span>
+                          <span
+                            className={`confidence-pill confidence-pill--${finding.confidence}`}
+                          >
+                            {finding.confidence} confidence
+                          </span>
+                        </div>
+                        {safeSourceUrl ? (
+                          <a
+                            href={safeSourceUrl}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="source-link"
+                          >
+                            {safeSourceUrl} ↗
+                          </a>
+                        ) : finding.source_url ? (
+                          <span className="source-text">
+                            Invalid or unsupported URL omitted
+                          </span>
+                        ) : (
+                          <span className="source-text">
+                            No external URL (tool observation)
+                          </span>
+                        )}
                       </div>
-                      {finding.source_url ? (
-                        <a
-                          href={finding.source_url}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                          className="source-link"
-                        >
-                          {finding.source_url} ↗
-                        </a>
-                      ) : (
-                        <span className="source-text">
-                          No external URL (tool observation)
-                        </span>
-                      )}
-                    </div>
-                    <p className="source-item-claim">{finding.claim}</p>
-                    <p className="muted-text">{finding.evidence}</p>
-                  </li>
-                ))}
+                      <p className="source-item-claim">{finding.claim}</p>
+                      <p className="muted-text">{finding.evidence}</p>
+                    </li>
+                  );
+                })}
               </ol>
             </div>
           )}

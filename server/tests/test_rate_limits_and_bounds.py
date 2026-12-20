@@ -5,9 +5,13 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from server.db import save_analysis
+from server.db import RATE_LIMITS_COLLECTION, ensure_indexes, save_analysis
 from server.main import app
-from server.rate_limit import SlidingWindowRateLimiter
+from server.rate_limit import (
+    MongoSlidingWindowRateLimiter,
+    SlidingWindowRateLimiter,
+    get_client_ip,
+)
 from server.routes import AnalysisEventBroker
 from server.schemas import (
     MAX_REGIONS_PER_ANALYSIS,
@@ -98,6 +102,7 @@ class RateLimitsAndBoundsTests(unittest.TestCase):
     @patch.dict(
         os.environ,
         {
+            "TRUST_PROXY_HEADERS": "true",
             "RATE_LIMIT_WINDOW_SECONDS": "60",
             "RATE_LIMIT_CREATE_USER": "2",
             "RATE_LIMIT_CREATE_IP": "3",
@@ -161,6 +166,7 @@ class RateLimitsAndBoundsTests(unittest.TestCase):
     @patch.dict(
         os.environ,
         {
+            "TRUST_PROXY_HEADERS": "true",
             "RATE_LIMIT_WINDOW_SECONDS": "120",
             "RATE_LIMIT_WHATIF_USER": "1",
             "RATE_LIMIT_WHATIF_IP": "2",
@@ -275,6 +281,73 @@ class RateLimitsAndBoundsTests(unittest.TestCase):
             json={"price_band": "premium"},
         )
         self.assertEqual(second_user_same_ip.status_code, 200)
+
+    def test_in_memory_rate_limiter_evicts_expired_buckets_periodically(self):
+        clock = [100.0]
+        limiter = SlidingWindowRateLimiter(clock=lambda: clock[0], evict_every=2)
+        allowed, _ = limiter.check_and_consume([("old-key", 5)], window_seconds=10)
+        self.assertTrue(allowed)
+        self.assertIn("old-key", limiter._buckets)
+
+        clock[0] = 120.0
+        allowed2, _ = limiter.check_and_consume([("new-key", 5)], window_seconds=10)
+        self.assertTrue(allowed2)
+        # Periodic eviction removes expired 'old-key' automatically.
+        self.assertNotIn("old-key", limiter._buckets)
+        self.assertNotIn("old-key", limiter._bucket_windows)
+        self.assertIn("new-key", limiter._buckets)
+
+        clock[0] = 140.0
+        self.assertEqual(limiter.evict_expired(), 1)
+        self.assertEqual(len(limiter._buckets), 0)
+
+    def test_get_client_ip_ignores_proxy_headers_unless_trusted(self):
+        fake_request = type(
+            "Req",
+            (),
+            {
+                "headers": {
+                    "x-forwarded-for": "203.0.113.99, 10.0.0.1",
+                    "x-real-ip": "203.0.113.88",
+                },
+                "client": type("Client", (), {"host": "127.0.0.1"})(),
+            },
+        )()
+
+        with patch.dict(os.environ, {"TRUST_PROXY_HEADERS": "false"}, clear=False):
+            self.assertEqual(get_client_ip(fake_request), "127.0.0.1")
+
+        with patch.dict(os.environ, {"TRUST_PROXY_HEADERS": "true"}, clear=False):
+            self.assertEqual(get_client_ip(fake_request), "203.0.113.99")
+
+    def test_mongo_rate_limiter_shares_counters_across_replicas_and_sets_ttl(self):
+        ensure_indexes(self.db)
+        rl_indexes = self.db[RATE_LIMITS_COLLECTION].indexes
+        self.assertIn(([("bucket_key", 1)], {"unique": True}), rl_indexes)
+        self.assertIn(([("expires_at", 1)], {"expireAfterSeconds": 0}), rl_indexes)
+
+        clock = [1_700_000_040.0]  # Exact start of a 60s window slot
+        replica_a = MongoSlidingWindowRateLimiter(self.db, clock=lambda: clock[0])
+        replica_b = MongoSlidingWindowRateLimiter(self.db, clock=lambda: clock[0])
+
+        ok1, _ = replica_a.check_and_consume([("ip:login:1.2.3.4", 2)], 60)
+        ok2, _ = replica_b.check_and_consume([("ip:login:1.2.3.4", 2)], 60)
+        blocked, retry_after = replica_a.check_and_consume([("ip:login:1.2.3.4", 2)], 60)
+
+        self.assertTrue(ok1)
+        self.assertTrue(ok2)
+        self.assertFalse(blocked)
+        self.assertGreaterEqual(retry_after or 0, 1)
+
+        # Stored bucket includes UTC expires_at for MongoDB TTL cleanup.
+        stored = self.db[RATE_LIMITS_COLLECTION].find_one({})
+        self.assertIsNotNone(stored)
+        self.assertIn("expires_at", stored)
+
+        # After sliding past the next window (2 full windows), requests are allowed again.
+        clock[0] += 120.0
+        recovered, _ = replica_b.check_and_consume([("ip:login:1.2.3.4", 2)], 60)
+        self.assertTrue(recovered)
 
 
 if __name__ == "__main__":

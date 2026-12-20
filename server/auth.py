@@ -3,16 +3,30 @@ import hashlib
 import hmac
 import os
 import secrets
+import threading
 
-from fastapi import Depends, HTTPException, Query, Request, status
+from fastapi import Depends, HTTPException, Request, Response, status
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
 
 from server.db import SESSIONS_COLLECTION, USERS_COLLECTION, get_database
 from server.schemas import RegisterRequest, UserPublic, UserRecord
 
-PBKDF2_ITERATIONS = 260_000
+PBKDF2_ITERATIONS = 600_000
 DEFAULT_SESSION_TTL_HOURS = 168
+SESSION_COOKIE_NAME = "terravyn_session"
+
+_dummy_hash_lock = threading.Lock()
+_dummy_password_hash: str | None = None
+
+
+def _get_dummy_password_hash() -> str:
+    """Lazily compute a cached PBKDF2 hash used to equalize missing-user login timing."""
+    global _dummy_password_hash
+    with _dummy_hash_lock:
+        if _dummy_password_hash is None:
+            _dummy_password_hash = hash_password(secrets.token_urlsafe(32))
+        return _dummy_password_hash
 
 
 def get_session_ttl_hours() -> int:
@@ -121,6 +135,8 @@ def authenticate_user(db: Database, email: str, password: str) -> UserPublic | N
     normalized_email = email.strip().lower()
     doc = db[USERS_COLLECTION].find_one({"email": normalized_email})
     if doc is None:
+        # Equalize response timing with the existing-user verification path.
+        verify_password(password, _get_dummy_password_hash())
         return None
     record = _deserialize_user(doc)
     if not verify_password(password, record.password_hash):
@@ -177,23 +193,66 @@ def revoke_session(db: Database, raw_token: str) -> bool:
     return bool(getattr(result, "deleted_count", 0) > 0)
 
 
-def extract_auth_token(request: Request, query_token: str | None = None) -> str:
-    """Extract a bearer token from Authorization header or query parameter."""
+def should_use_secure_cookie(request: Request) -> bool:
+    """Return True when session cookies should carry the Secure attribute."""
+    raw = os.getenv("COOKIE_SECURE", "").strip().lower()
+    if raw in {"1", "true", "yes", "on"}:
+        return True
+    if raw in {"0", "false", "no", "off"}:
+        return False
+
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").strip()
+    if forwarded_proto:
+        first_proto = forwarded_proto.split(",")[0].strip().lower()
+        return first_proto == "https"
+    return request.url.scheme.lower() == "https"
+
+
+def set_session_cookie(
+    response: Response,
+    request: Request,
+    raw_token: str,
+) -> None:
+    """Attach the session token as an HttpOnly SameSite=Lax cookie."""
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=raw_token,
+        max_age=get_session_ttl_hours() * 3600,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=should_use_secure_cookie(request),
+    )
+
+
+def clear_session_cookie(response: Response, request: Request) -> None:
+    """Clear the HttpOnly session cookie from the client."""
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=should_use_secure_cookie(request),
+    )
+
+
+def extract_auth_token(request: Request) -> str:
+    """Extract a session token from Authorization header or HttpOnly cookie."""
     auth_header = request.headers.get("authorization", "").strip()
     if auth_header.lower().startswith("bearer "):
         return auth_header[7:].strip()
-    if query_token and query_token.strip():
-        return query_token.strip()
+    cookie_token = request.cookies.get(SESSION_COOKIE_NAME, "").strip()
+    if cookie_token:
+        return cookie_token
     return ""
 
 
 def get_current_user(
     request: Request,
-    token: str | None = Query(default=None),
     db: Database = Depends(get_database),
 ) -> UserPublic:
     """Require a valid user session and return the authenticated user."""
-    raw_token = extract_auth_token(request, token)
+    raw_token = extract_auth_token(request)
     if not raw_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

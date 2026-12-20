@@ -237,6 +237,82 @@ class HitlLifecycleTests(unittest.TestCase):
             404,
         )
 
+    def test_concurrent_approve_and_reject_only_one_wins(self):
+        analysis = Analysis(
+            id="race-approve-reject",
+            owner_id=self.user.id,
+            product="Bottle",
+            price_band="mid-range",
+            target_customer="commuters",
+            regions=["North America"],
+            status="awaiting_approval",
+        )
+        save_analysis(self.db, analysis)
+
+        barrier = threading.Barrier(2)
+        results: list[tuple[str, int]] = []
+        results_lock = threading.Lock()
+
+        def call_endpoint(action: str) -> None:
+            client = TestClient(app)
+            client.headers.update(self.client.headers)
+            barrier.wait()
+            resp = client.post(f"/api/analyses/race-approve-reject/{action}")
+            with results_lock:
+                results.append((action, resp.status_code))
+
+        t1 = threading.Thread(target=call_endpoint, args=("approve",))
+        t2 = threading.Thread(target=call_endpoint, args=("reject",))
+        t1.start()
+        t2.start()
+        t1.join(timeout=10)
+        t2.join(timeout=10)
+
+        codes = sorted(code for _, code in results)
+        self.assertEqual(codes, [200, 409])
+        persisted = load_analysis(self.db, "race-approve-reject")
+        self.assertIn(persisted.status, {"approved", "rejected"})
+        decision_traces = [
+            t
+            for t in load_traces(self.db, "race-approve-reject")
+            if t.stage in {"user_approved", "user_rejected"}
+        ]
+        self.assertEqual(len(decision_traces), 1)
+
+    def test_concurrent_delete_only_one_succeeds(self):
+        analysis = Analysis(
+            id="race-delete",
+            owner_id=self.user.id,
+            product="Bottle",
+            price_band="mid-range",
+            target_customer="commuters",
+            regions=["North America"],
+            status="failed",
+        )
+        save_analysis(self.db, analysis)
+
+        barrier = threading.Barrier(2)
+        codes: list[int] = []
+        lock = threading.Lock()
+
+        def call_delete() -> None:
+            client = TestClient(app)
+            client.headers.update(self.client.headers)
+            barrier.wait()
+            resp = client.delete("/api/analyses/race-delete")
+            with lock:
+                codes.append(resp.status_code)
+
+        t1 = threading.Thread(target=call_delete)
+        t2 = threading.Thread(target=call_delete)
+        t1.start()
+        t2.start()
+        t1.join(timeout=10)
+        t2.join(timeout=10)
+
+        self.assertEqual(sorted(codes), [200, 404])
+        self.assertIsNone(load_analysis(self.db, "race-delete"))
+
 
 if __name__ == "__main__":
     unittest.main()

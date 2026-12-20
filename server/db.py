@@ -1,6 +1,6 @@
 import asyncio
 import base64
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -33,6 +33,7 @@ ANALYSIS_JOBS_COLLECTION = "analysis_jobs"
 ANALYSIS_EVENTS_COLLECTION = "analysis_events"
 ANALYSIS_EVENT_COUNTERS_COLLECTION = "analysis_event_counters"
 SEARCH_CACHE_COLLECTION = "search_cache"
+RATE_LIMITS_COLLECTION = "rate_limits"
 DEFAULT_ANALYSIS_RETENTION_DAYS = 90
 
 _client_lock = threading.Lock()
@@ -153,6 +154,10 @@ def ensure_indexes(db: Database) -> None:
     cache = db[SEARCH_CACHE_COLLECTION]
     cache.create_index([("cache_key", 1)], unique=True)
     cache.create_index([("expires_at", 1)], expireAfterSeconds=0)
+
+    rate_limits = db[RATE_LIMITS_COLLECTION]
+    rate_limits.create_index([("bucket_key", 1)], unique=True)
+    rate_limits.create_index([("expires_at", 1)], expireAfterSeconds=0)
 
 
 def _serialize_analysis(analysis: Analysis) -> dict[str, object]:
@@ -791,9 +796,20 @@ def purge_expired_analyses(
     }
 
 
-def delete_analysis_from_db(db: Database, analysis_id: str) -> bool:
-    """Delete an analysis and all associated traces, queue jobs, and stream events."""
-    result = db[ANALYSES_COLLECTION].delete_one({"id": analysis_id})
+def delete_analysis_from_db(
+    db: Database,
+    analysis_id: str,
+    *,
+    owner_id: str | None = None,
+    allowed_statuses: Collection[str] | None = None,
+) -> bool:
+    """Atomically delete an analysis (optionally gated by owner/status) and cascade."""
+    query: dict[str, object] = {"id": analysis_id}
+    if owner_id is not None:
+        query["owner_id"] = owner_id
+    if allowed_statuses is not None:
+        query["status"] = {"$in": list(allowed_statuses)}
+    result = db[ANALYSES_COLLECTION].delete_one(query)
     deleted = int(getattr(result, "deleted_count", 0)) > 0
     if deleted:
         db[TRACES_COLLECTION].delete_many({"analysis_id": analysis_id})

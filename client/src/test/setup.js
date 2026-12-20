@@ -5,8 +5,9 @@ import { afterEach, vi } from "vitest";
 export class MockEventSource {
   static instances = [];
 
-  constructor(url) {
+  constructor(url, options = {}) {
     this.url = url;
+    this.options = options;
     this.listeners = new Map();
     this.closed = false;
     MockEventSource.instances.push(this);

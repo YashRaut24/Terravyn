@@ -34,10 +34,10 @@ describe("App end-to-end user workflows", () => {
     });
 
     vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
-    vi.spyOn(api, "loginUser").mockImplementation(async () => {
-      api.setAuthToken("valid-session-token");
-      return { token: "valid-session-token", user: testUser };
+    vi.spyOn(api, "getCurrentUser").mockRejectedValueOnce({
+      response: { status: 401 },
     });
+    vi.spyOn(api, "loginUser").mockResolvedValueOnce({ user: testUser });
     vi.spyOn(api, "listAnalyses").mockResolvedValue({
       items: [],
       next_cursor: null,
@@ -46,9 +46,7 @@ describe("App end-to-end user workflows", () => {
     vi.spyOn(api, "createAnalysis").mockResolvedValueOnce(createdRunning);
     vi.spyOn(api, "getAnalysis").mockResolvedValueOnce(completedRun);
     vi.spyOn(api, "approveAnalysis").mockResolvedValueOnce(approvedRun);
-    vi.spyOn(api, "logoutUser").mockImplementation(async () => {
-      api.clearAuthToken();
-    });
+    vi.spyOn(api, "logoutUser").mockResolvedValueOnce({ status: "logged_out" });
 
     render(<App />);
 
@@ -128,6 +126,9 @@ describe("App end-to-end user workflows", () => {
     vi.spyOn(api, "checkHealth")
       .mockRejectedValueOnce(new Error("API unavailable"))
       .mockResolvedValueOnce({ status: "ok" });
+    vi.spyOn(api, "getCurrentUser").mockRejectedValueOnce({
+      response: { status: 401 },
+    });
 
     render(<App />);
 
@@ -149,7 +150,6 @@ describe("App end-to-end user workflows", () => {
     vi.spyOn(api, "setUnauthorizedHandler").mockImplementation((handler) => {
       capturedHandler = handler;
     });
-    api.setAuthToken("valid-token");
     vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
     vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
     vi.spyOn(api, "listAnalyses").mockResolvedValue({
@@ -191,7 +191,6 @@ describe("App end-to-end user workflows", () => {
     });
 
     window.history.replaceState({}, "", "/analyses/deep-id-42");
-    api.setAuthToken("valid-token");
     vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
     vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
     vi.spyOn(api, "listAnalyses").mockResolvedValue({
@@ -261,7 +260,6 @@ describe("App end-to-end user workflows", () => {
       ],
     });
 
-    api.setAuthToken("valid-token");
     vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
     vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
     vi.spyOn(api, "listAnalyses").mockResolvedValue({
@@ -283,9 +281,8 @@ describe("App end-to-end user workflows", () => {
     ).toBeInTheDocument();
 
     const firstStream = MockEventSource.instances[0];
-    expect(firstStream.url).toBe(
-      "/api/analyses/live-1/stream?token=valid-token"
-    );
+    expect(firstStream.url).toBe("/api/analyses/live-1/stream");
+    expect(firstStream.options).toEqual({ withCredentials: true });
 
     await act(async () => {
       firstStream.emit("decision", {
@@ -330,7 +327,7 @@ describe("App end-to-end user workflows", () => {
     const reconnectedStream =
       MockEventSource.instances[MockEventSource.instances.length - 1];
     expect(reconnectedStream.url).toBe(
-      "/api/analyses/live-1/stream?after_seq=5&token=valid-token"
+      "/api/analyses/live-1/stream?after_seq=5"
     );
   });
 });

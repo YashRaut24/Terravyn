@@ -37,6 +37,7 @@ describe("LiveTraceView", () => {
     expect(MockEventSource.instances).toHaveLength(1);
     const source = MockEventSource.instances[0];
     expect(source.url).toBe("/api/analyses/analysis-1/stream?after_seq=1");
+    expect(source.options).toEqual({ withCredentials: true });
     expect(screen.getByText("Live streaming")).toBeInTheDocument();
 
     act(() => {

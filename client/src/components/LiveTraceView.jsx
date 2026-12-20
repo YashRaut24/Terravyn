@@ -179,7 +179,7 @@ export function LiveTraceView({ analysis, onAnalysisUpdate, onTraceEvent }) {
     );
     const afterSeq = knownEvents[knownEvents.length - 1]?.seq ?? 0;
     const streamUrl = getAnalysisStreamUrl(analysis.id, afterSeq);
-    const source = new EventSource(streamUrl);
+    const source = new EventSource(streamUrl, { withCredentials: true });
 
     function handleSnapshot(event) {
       if (cancelled) return;

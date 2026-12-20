@@ -9,6 +9,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 MAX_RESPONSE_BYTES = 1_000_000
+MAX_RETURNED_CHARS = 1000
 MAX_REDIRECTS = 5
 REQUEST_TIMEOUT_SECONDS = 15.0
 BLOCKED_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".test")
@@ -42,7 +43,7 @@ class FetchPageInput(BaseModel):
     max_chars: int = Field(
         default=500,
         ge=1,
-        le=20000,
+        le=MAX_RETURNED_CHARS,
         description="Maximum number of cleaned text characters to return.",
     )
 
@@ -251,11 +252,13 @@ def fetch_page(arguments: FetchPageInput) -> dict[str, str]:
                     )
 
                 content_length = response.headers.get("content-length")
-                if (
-                    content_length is not None
-                    and int(content_length) > MAX_RESPONSE_BYTES
-                ):
-                    raise ValueError("Page response exceeds the 1 MB size limit")
+                if content_length is not None:
+                    try:
+                        declared_bytes = int(content_length.strip())
+                    except ValueError:
+                        declared_bytes = None
+                    if declared_bytes is not None and declared_bytes > MAX_RESPONSE_BYTES:
+                        raise ValueError("Page response exceeds the 1 MB size limit")
 
                 content = bytearray()
                 for chunk in response.iter_bytes():
@@ -266,7 +269,7 @@ def fetch_page(arguments: FetchPageInput) -> dict[str, str]:
                 page = _extract_page_text(
                     bytes(content),
                     content_type,
-                    min(arguments.max_chars, 1000),
+                    min(arguments.max_chars, MAX_RETURNED_CHARS),
                 )
                 page["url"] = current_url
                 return page

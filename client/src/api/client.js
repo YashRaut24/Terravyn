@@ -4,32 +4,7 @@ const baseURL = (import.meta.env.VITE_API_BASE_URL ?? "")
   .trim()
   .replace(/\/+$/, "");
 
-const AUTH_TOKEN_STORAGE_KEY = "terravyn_auth_token";
 let onUnauthorizedCallback = null;
-
-export function getAuthToken() {
-  try {
-    return (window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) ?? "").trim();
-  } catch {
-    return "";
-  }
-}
-
-export function setAuthToken(token) {
-  try {
-    if (token) {
-      window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
-    } else {
-      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage quota or restricted-context errors cleanly.
-  }
-}
-
-export function clearAuthToken() {
-  setAuthToken("");
-}
 
 export function setUnauthorizedHandler(handler) {
   onUnauthorizedCallback = typeof handler === "function" ? handler : null;
@@ -37,18 +12,10 @@ export function setUnauthorizedHandler(handler) {
 
 export const apiClient = axios.create({
   baseURL,
+  withCredentials: true,
   headers: {
     "Content-Type": "application/json",
   },
-});
-
-apiClient.interceptors.request.use((config) => {
-  const token = getAuthToken();
-  if (token) {
-    config.headers = config.headers ?? {};
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
 });
 
 apiClient.interceptors.response.use(
@@ -58,13 +25,11 @@ apiClient.interceptors.response.use(
     const requestUrl = String(error?.config?.url ?? "");
     const isAuthAttempt =
       requestUrl.includes("/api/auth/login") ||
-      requestUrl.includes("/api/auth/register");
+      requestUrl.includes("/api/auth/register") ||
+      requestUrl.includes("/api/auth/me");
 
-    if (status === 401 && !isAuthAttempt) {
-      clearAuthToken();
-      if (onUnauthorizedCallback) {
-        onUnauthorizedCallback();
-      }
+    if (status === 401 && !isAuthAttempt && onUnauthorizedCallback) {
+      onUnauthorizedCallback();
     }
     return Promise.reject(error);
   }
@@ -77,17 +42,11 @@ export async function checkHealth() {
 
 export async function registerUser(payload) {
   const { data } = await apiClient.post("/api/auth/register", payload);
-  if (data?.token) {
-    setAuthToken(data.token);
-  }
   return data;
 }
 
 export async function loginUser(payload) {
   const { data } = await apiClient.post("/api/auth/login", payload);
-  if (data?.token) {
-    setAuthToken(data.token);
-  }
   return data;
 }
 
@@ -97,13 +56,7 @@ export async function getCurrentUser() {
 }
 
 export async function logoutUser() {
-  try {
-    if (getAuthToken()) {
-      await apiClient.post("/api/auth/logout");
-    }
-  } finally {
-    clearAuthToken();
-  }
+  await apiClient.post("/api/auth/logout");
 }
 
 export async function createAnalysis(payload) {
@@ -187,10 +140,6 @@ export function getAnalysisStreamUrl(analysisId, afterSeq = 0) {
   const params = new URLSearchParams();
   if (afterSeq > 0) {
     params.set("after_seq", String(afterSeq));
-  }
-  const token = getAuthToken();
-  if (token) {
-    params.set("token", token);
   }
   const query = params.toString();
   return `${baseURL}${path}${query ? `?${query}` : ""}`;

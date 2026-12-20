@@ -28,6 +28,7 @@ services:
       MONGODB_DB_NAME: ${MONGODB_DB_NAME:-terravyn}
       WORKER_MODE: ${WORKER_MODE:-external}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-true}
     depends_on:
       mongodb:
         condition: service_healthy

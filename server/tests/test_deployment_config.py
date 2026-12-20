@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -165,14 +166,98 @@ class DeploymentConfigTests(unittest.TestCase):
         self.assertEqual(registered.status_code, 201)
         token = registered.json()["token"]
 
-        bearer_ok = self.client.get(
+        cookie_ok = self.client.get("/api/analyses")
+        self.assertEqual(cookie_ok.status_code, 200)
+
+        bare_client = TestClient(app)
+        bearer_ok = bare_client.get(
             "/api/analyses",
             headers={"Authorization": f"Bearer {token}"},
         )
         self.assertEqual(bearer_ok.status_code, 200)
 
-        query_ok = self.client.get(f"/api/analyses?token={token}")
-        self.assertEqual(query_ok.status_code, 200)
+        query_rejected = bare_client.get(f"/api/analyses?token={token}")
+        self.assertEqual(query_rejected.status_code, 401)
+
+    def test_security_headers_and_hsts_behavior_on_api_responses(self):
+        http_res = self.client.get("/health")
+        self.assertEqual(http_res.status_code, 200)
+        self.assertEqual(http_res.headers.get("x-content-type-options"), "nosniff")
+        self.assertEqual(http_res.headers.get("x-frame-options"), "DENY")
+        self.assertEqual(
+            http_res.headers.get("referrer-policy"),
+            "strict-origin-when-cross-origin",
+        )
+        self.assertEqual(
+            http_res.headers.get("content-security-policy"),
+            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+        )
+        self.assertEqual(
+            http_res.headers.get("permissions-policy"),
+            "camera=(), microphone=(), geolocation=()",
+        )
+        self.assertNotIn("strict-transport-security", http_res.headers)
+
+        https_res = self.client.get(
+            "/health",
+            headers={"X-Forwarded-Proto": "https"},
+        )
+        self.assertEqual(
+            https_res.headers.get("strict-transport-security"),
+            "max-age=31536000; includeSubDomains",
+        )
+
+        docs_res = self.client.get("/docs")
+        self.assertEqual(docs_res.status_code, 200)
+        self.assertNotIn("content-security-policy", docs_res.headers)
+
+    def test_gzip_middleware_compresses_large_responses(self):
+        registered = self.client.post(
+            "/api/auth/register",
+            json={
+                "name": "Gzip Tester",
+                "email": "gzip@terravyn.dev",
+                "password": "StrongPassword123!",
+            },
+        )
+        owner_id = registered.json()["user"]["id"]
+        for i in range(10):
+            save_analysis(
+                self.db,
+                Analysis(
+                    id=f"gzip-a-{i}",
+                    owner_id=owner_id,
+                    product=f"Insulated reusable smart bottle edition {i}",
+                    price_band="mid-range",
+                    target_customer="urban commuters and outdoor enthusiasts",
+                    regions=["North America", "Western Europe"],
+                    status="awaiting_approval",
+                ),
+            )
+
+        res = self.client.get(
+            "/api/analyses",
+            headers={"Accept-Encoding": "gzip"},
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.headers.get("content-encoding"), "gzip")
+
+    def test_nginx_conf_sets_security_headers_and_gzip_without_sse_compression(self):
+        nginx_conf = (
+            Path(__file__).resolve().parent.parent.parent / "client" / "nginx.conf"
+        ).read_text(encoding="utf-8")
+        for directive in (
+            "server_tokens off;",
+            "gzip on;",
+            "X-Content-Type-Options",
+            "X-Frame-Options",
+            "Referrer-Policy",
+            "Content-Security-Policy",
+            "Strict-Transport-Security",
+            "proxy_buffering off;",
+        ):
+            self.assertIn(directive, nginx_conf)
+        self.assertNotIn("text/event-stream", nginx_conf)
 
 
 if __name__ == "__main__":

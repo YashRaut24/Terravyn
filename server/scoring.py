@@ -349,6 +349,7 @@ def simulate_what_if_pricing(
     search_fn: Callable[[WebSearchInput], dict[str, object]] | None = None,
 ) -> tuple[WhatIfResponse, Analysis]:
     """Run a full what-if simulation: targeted price-band re-research, re-scoring, and report regeneration."""
+    from server.agent import _parse_max_concurrent_regions
     from server.comparison import compare_regions
     from server.grounding import apply_source_rule
     from server.report import write_plan
@@ -415,7 +416,7 @@ def simulate_what_if_pricing(
                 simulated_scores[scored_region] = score
                 new_findings_count += added
         else:
-            max_workers = min(len(analysis.regions), 5)
+            max_workers = min(len(analysis.regions), _parse_max_concurrent_regions())
             with ThreadPoolExecutor(max_workers=max_workers) as executor:
                 futures = [
                     executor.submit(contextvars.copy_context().run, _simulate_one, region)

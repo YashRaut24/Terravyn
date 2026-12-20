@@ -83,14 +83,18 @@ class WebSearchTests(unittest.TestCase):
             ],
         )
         self.assertEqual(
+            post.call_args.kwargs["headers"],
+            {"Authorization": "Bearer test-key"},
+        )
+        self.assertEqual(
             post.call_args.kwargs["json"],
             {
-                "api_key": "test-key",
                 "query": "regional market size",
                 "max_results": 1,
                 "search_depth": "basic",
             },
         )
+        self.assertNotIn("api_key", post.call_args.kwargs["json"])
         self.assertEqual(post.call_args.kwargs["timeout"], 15.0)
 
     @patch.dict(os.environ, {"SEARCH_API_KEY": "test-key"})
