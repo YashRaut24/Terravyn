@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from server.agent import run_analysis
 from server.db import get_database, save_analysis
 from server.main import app
+from server.prompts import unwrap_untrusted_evidence
 from server.schemas import Analysis, UsageMetrics
 from server.telemetry import (
     TelemetryTracker,
@@ -102,7 +103,7 @@ class TelemetryTests(unittest.TestCase):
                 return make_msg(plan_json)
             if "Topic Weights" in user_prompt:
                 findings_raw = user_prompt.split("Findings:\n", 1)[1].split("\n\nOpen Gaps:", 1)[0]
-                by_topic = {f["topic"]: f["id"] for f in json.loads(findings_raw)}
+                by_topic = {f["topic"]: f["id"] for f in json.loads(unwrap_untrusted_evidence(findings_raw))}
                 return make_msg(
                     json.dumps(
                         {
@@ -114,7 +115,9 @@ class TelemetryTests(unittest.TestCase):
                 )
             if "Region Research & Scores:" in user_prompt:
                 region_data = json.loads(
-                    user_prompt.split("Region Research & Scores:\n", 1)[1].split("\n\nReturn only valid JSON", 1)[0]
+                    unwrap_untrusted_evidence(
+                        user_prompt.split("Region Research & Scores:\n", 1)[1].split("\n\nReturn only valid JSON", 1)[0]
+                    )
                 )
                 f_id = region_data[0]["findings"][0]["id"]
                 return make_msg(

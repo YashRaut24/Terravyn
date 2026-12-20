@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from server.db import load_analysis, save_analysis
 from server.main import app
+from server.prompts import unwrap_untrusted_evidence
 from server.routes import AnalysisEventBroker
 from server.schemas import AgentState, Analysis, Finding, RegionScore, TopicScore
 from server.scoring import TOPIC_WEIGHTS, rescore_for_price_band
@@ -116,7 +117,7 @@ class WhatIfPricingTests(unittest.TestCase):
                 regions_section = prompt.split("Region Research & Scores:\n", 1)[1].split(
                     "\n\nReturn only valid JSON", 1
                 )[0]
-                regions_data = json.loads(regions_section)
+                regions_data = json.loads(unwrap_untrusted_evidence(regions_section))
                 eu_item = next(r for r in regions_data if r["region"] == "Western Europe")
                 return _completion(
                     {
@@ -201,7 +202,7 @@ class WhatIfPricingTests(unittest.TestCase):
                 regions_section = prompt.split("Region Research & Scores:\n", 1)[1].split(
                     "\n\nReturn only valid JSON", 1
                 )[0]
-                regions_data = json.loads(regions_section)
+                regions_data = json.loads(unwrap_untrusted_evidence(regions_section))
                 eu_item = next(r for r in regions_data if r["region"] == "Western Europe")
                 return _completion(
                     {
@@ -307,7 +308,7 @@ class WhatIfPricingTests(unittest.TestCase):
                 regions_section = prompt.split("Region Research & Scores:\n", 1)[1].split(
                     "\n\nReturn only valid JSON", 1
                 )[0]
-                regions_data = json.loads(regions_section)
+                regions_data = json.loads(unwrap_untrusted_evidence(regions_section))
                 eu_item = next(r for r in regions_data if r["region"] == "Western Europe")
                 return _completion(
                     {
@@ -339,7 +340,7 @@ class WhatIfPricingTests(unittest.TestCase):
                 )
 
             findings_section = prompt.split("Findings:\n", 1)[1].split("\n\nOpen Gaps:", 1)[0]
-            recorded = json.loads(findings_section)
+            recorded = json.loads(unwrap_untrusted_evidence(findings_section))
             is_eu = '"region": "Western Europe"' in prompt
             score = 88 if is_eu else 62
             by_topic = {item["topic"]: item["id"] for item in recorded}

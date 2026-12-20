@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from server.agent import run_analysis
 from server.comparison import compare_regions
+from server.prompts import unwrap_untrusted_evidence
 from server.schemas import AgentState, Analysis, Finding, RegionScore, Topic, TopicScore
 from server.scoring import TOPIC_WEIGHTS, calculate_weighted_score
 
@@ -330,7 +331,7 @@ class MultiRegionComparisonTests(unittest.TestCase):
 
             if "Topic Weights" in last_content:
                 findings_section = last_content.split("Findings:\n", 1)[1].split("\n\nOpen Gaps:", 1)[0]
-                recorded = json.loads(findings_section)
+                recorded = json.loads(unwrap_untrusted_evidence(findings_section))
                 by_topic = {item["topic"]: item["id"] for item in recorded}
                 is_eu = '"region": "Western Europe"' in last_content
                 scores = (
@@ -353,7 +354,7 @@ class MultiRegionComparisonTests(unittest.TestCase):
             regions_section = last_content.split("Region Research & Scores:\n", 1)[1].split(
                 "\n\nReturn only valid JSON", 1
             )[0]
-            regions_data = json.loads(regions_section)
+            regions_data = json.loads(unwrap_untrusted_evidence(regions_section))
             eu_data = next(item for item in regions_data if item["region"] == "Western Europe")
             na_data = next(item for item in regions_data if item["region"] == "North America")
             return _completion(
@@ -494,7 +495,7 @@ class MultiRegionComparisonTests(unittest.TestCase):
                 "\n\nOpen Gaps:",
                 1,
             )[0]
-            recorded = json.loads(findings_section)
+            recorded = json.loads(unwrap_untrusted_evidence(findings_section))
             by_topic = {item["topic"]: item["id"] for item in recorded}
             time.sleep(0.05)
             return _completion(

@@ -11,6 +11,7 @@ from server.grounding import (
     apply_source_rule,
     filter_grounded_claims,
 )
+from server.llm import create_groq_client
 from server.prompts import SYSTEM_PROMPT, build_report_prompt
 from server.telemetry import tracked_chat_completion
 from server.schemas import (
@@ -287,7 +288,7 @@ def write_plan(
             raise RuntimeError(
                 "GROQ_API_KEY is missing from the repository-root .env file"
             )
-        client = Groq(api_key=api_key)
+        client = create_groq_client(api_key, client_cls=Groq)
 
     if model is None:
         model = os.getenv("GROQ_MODEL")

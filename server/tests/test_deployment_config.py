@@ -1,5 +1,7 @@
+import json
 import os
 from pathlib import Path
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -258,6 +260,144 @@ class DeploymentConfigTests(unittest.TestCase):
         ):
             self.assertIn(directive, nginx_conf)
         self.assertNotIn("text/event-stream", nginx_conf)
+
+    def test_health_live_and_ready_ping_mongodb_and_return_503_on_failure(self):
+        live = self.client.get("/health/live")
+        self.assertEqual(live.status_code, 200)
+        self.assertEqual(live.json(), {"status": "ok"})
+
+        ready = self.client.get("/health/ready")
+        self.assertEqual(ready.status_code, 200)
+        self.assertEqual(ready.json(), {"status": "ok", "checks": {"mongodb": "ok"}})
+
+        combined = self.client.get("/health")
+        self.assertEqual(combined.status_code, 200)
+        self.assertEqual(combined.json()["status"], "ok")
+
+        with patch.object(self.db, "command", side_effect=RuntimeError("db down")):
+            failed_ready = self.client.get("/health/ready")
+            failed_health = self.client.get("/health")
+            still_live = self.client.get("/health/live")
+
+        self.assertEqual(failed_ready.status_code, 503)
+        self.assertEqual(failed_ready.json()["checks"]["mongodb"], "unavailable")
+        self.assertEqual(failed_health.status_code, 503)
+        self.assertEqual(still_live.status_code, 200)
+
+    def test_request_id_access_log_and_consistent_error_envelope(self):
+        with self.assertLogs("terravyn.access", level="INFO") as captured:
+            res = self.client.get(
+                "/api/analyses?secret=should-not-log",
+                headers={"X-Request-ID": "req-abc-123"},
+            )
+        self.assertEqual(res.status_code, 401)
+        self.assertEqual(res.headers.get("x-request-id"), "req-abc-123")
+        self.assertEqual(
+            res.json(),
+            {
+                "error_code": "UNAUTHORIZED",
+                "detail": "Authentication required",
+                "request_id": "req-abc-123",
+            },
+        )
+        self.assertIn("WWW-Authenticate", res.headers)
+
+        log_payload = json.loads(captured.output[0].split("INFO:terravyn.access:", 1)[1])
+        self.assertEqual(log_payload["request_id"], "req-abc-123")
+        self.assertEqual(log_payload["path"], "/api/analyses")
+        self.assertEqual(log_payload["status_code"], 401)
+        self.assertNotIn("should-not-log", json.dumps(log_payload))
+
+        # Invalid incoming request ID is replaced with a fresh generated ID.
+        bad_id_res = self.client.get(
+            "/health/live",
+            headers={"X-Request-ID": "bad id with spaces\n"},
+        )
+        generated_id = bad_id_res.headers.get("x-request-id")
+        self.assertTrue(generated_id)
+        self.assertNotEqual(generated_id, "bad id with spaces\n")
+
+        # Validation error envelope includes error_code, detail list, and request_id.
+        val_res = self.client.post(
+            "/api/auth/login",
+            headers={"X-Request-ID": "req-val-1"},
+            json={"email": "not-an-email", "password": ""},
+        )
+        self.assertEqual(val_res.status_code, 422)
+        val_body = val_res.json()
+        self.assertEqual(val_body["error_code"], "VALIDATION_ERROR")
+        self.assertEqual(val_body["request_id"], "req-val-1")
+        self.assertIsInstance(val_body["detail"], list)
+
+        # Unhandled exception returns sanitized 500 JSON envelope with X-Request-ID.
+        crash_client = TestClient(app, raise_server_exceptions=False)
+        with patch("server.main._check_mongodb_readiness", side_effect=RuntimeError("boom secret")):
+            crash_res = crash_client.get(
+                "/health/ready",
+                headers={"X-Request-ID": "req-500-1"},
+            )
+        self.assertEqual(crash_res.status_code, 500)
+        self.assertEqual(crash_res.headers.get("x-request-id"), "req-500-1")
+        self.assertEqual(
+            crash_res.json(),
+            {
+                "error_code": "INTERNAL_SERVER_ERROR",
+                "detail": "An internal server error occurred.",
+                "request_id": "req-500-1",
+            },
+        )
+
+    def test_v1_api_prefix_is_canonical_and_legacy_api_alias_stays_available(self):
+        reg = self.client.post(
+            "/api/v1/auth/register",
+            json={
+                "name": "Version User",
+                "email": "v1@terravyn.dev",
+                "password": "StrongPassword123!",
+            },
+        )
+        self.assertEqual(reg.status_code, 201)
+
+        # Both canonical /api/v1 and legacy /api serve the same endpoints.
+        self.assertEqual(self.client.get("/api/v1/auth/me").status_code, 200)
+        self.assertEqual(self.client.get("/api/auth/me").status_code, 200)
+        self.assertEqual(self.client.get("/api/v1/analyses").status_code, 200)
+        self.assertEqual(self.client.get("/api/analyses").status_code, 200)
+
+        # OpenAPI schema documents /api/v1 routes only (no duplicate legacy entries).
+        paths = self.client.get("/openapi.json").json()["paths"]
+        self.assertIn("/api/v1/auth/login", paths)
+        self.assertIn("/api/v1/analyses", paths)
+        self.assertNotIn("/api/auth/login", paths)
+        self.assertNotIn("/api/analyses", paths)
+
+    def test_packaging_lockfile_and_slim_docker_configuration(self):
+        repo_root = Path(__file__).resolve().parent.parent.parent
+        pyproject = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertEqual(pyproject["project"]["name"], "terravyn")
+        self.assertEqual(pyproject["project"]["requires-python"], ">=3.12")
+
+        lock_lines = [
+            line.strip()
+            for line in (repo_root / "server" / "requirements.lock")
+            .read_text(encoding="utf-8")
+            .splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        self.assertGreaterEqual(len(lock_lines), 7)
+        for line in lock_lines:
+            self.assertIn("==", line, f"Unpinned dependency in requirements.lock: {line}")
+
+        dockerignore = (repo_root / ".dockerignore").read_text(encoding="utf-8")
+        self.assertIn("server/tests", dockerignore)
+
+        dockerfile = (repo_root / "server" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("requirements.lock", dockerfile)
+        self.assertNotIn("COPY server /app/server", dockerfile)
+        self.assertIn("COPY server/api /app/server/api", dockerfile)
+        self.assertIn("COPY server/services /app/server/services", dockerfile)
+        self.assertIn("COPY server/repositories /app/server/repositories", dockerfile)
+        self.assertIn("COPY server/data /app/server/data", dockerfile)
 
 
 if __name__ == "__main__":

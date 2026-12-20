@@ -12,6 +12,7 @@ from server.schemas import (
     RegionEntryPlan,
     Topic,
 )
+from server.prompts import unwrap_untrusted_evidence
 from server.scoring import TOPIC_WEIGHTS, calculate_weighted_score, score_region
 
 
@@ -273,7 +274,7 @@ class RegionScoringTests(unittest.TestCase):
 
             prompt_text = kwargs["messages"][-1]["content"]
             findings_section = prompt_text.split("Findings:\n", 1)[1].split("\n\nOpen Gaps:", 1)[0]
-            recorded = json.loads(findings_section)
+            recorded = json.loads(unwrap_untrusted_evidence(findings_section))
             by_topic = {item["topic"]: item["id"] for item in recorded}
             return _completion(
                 {

@@ -1,28 +1,73 @@
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
+import json
+import logging
 import os
 from pathlib import Path
+import re
+import time
+from uuid import uuid4
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .auth_routes import router as auth_router
-from .db import (
+from .api.router import legacy_api_router, v1_router
+from .queue import AnalysisQueueWorker, get_worker_mode
+from .rate_limit import MongoSlidingWindowRateLimiter, get_client_ip
+from .repositories.analyses import purge_expired_analyses, recover_stale_analyses
+from .repositories.mongo import (
     close_mongo_client,
     ensure_indexes,
     get_default_database,
     get_mongo_client,
-    purge_expired_analyses,
-    recover_stale_analyses,
 )
-from .queue import AnalysisQueueWorker, get_worker_mode
-from .rate_limit import MongoSlidingWindowRateLimiter
-from .routes import AnalysisEventBroker, execute_analysis, router as analyses_router
+from .services.analysis_runner import execute_analysis
+from .services.event_broker import AnalysisEventBroker
 from .web_tools import set_shared_search_cache_db
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT_DIR / ".env")
+
+logger = logging.getLogger(__name__)
+access_logger = logging.getLogger("terravyn.access")
+_request_id_var: ContextVar[str] = ContextVar("terravyn_request_id", default="")
+_SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+
+HTTP_ERROR_CODES: dict[int, str] = {
+    400: "BAD_REQUEST",
+    401: "UNAUTHORIZED",
+    403: "FORBIDDEN",
+    404: "NOT_FOUND",
+    405: "METHOD_NOT_ALLOWED",
+    409: "CONFLICT",
+    422: "UNPROCESSABLE_CONTENT",
+    429: "RATE_LIMITED",
+    502: "BAD_GATEWAY",
+    503: "SERVICE_UNAVAILABLE",
+}
+
+
+def get_request_id(request: Request | None = None) -> str:
+    """Return the active correlation request ID from request state or context."""
+    if request is not None:
+        state_id = getattr(request.state, "request_id", "")
+        if isinstance(state_id, str) and state_id:
+            return state_id
+    return _request_id_var.get() or uuid4().hex
+
+
+def _resolve_incoming_request_id(raw: str | None) -> str:
+    if raw:
+        candidate = raw.strip()
+        if _SAFE_REQUEST_ID_RE.match(candidate):
+            return candidate
+    return uuid4().hex
 
 
 def parse_cors_origins(raw: str | None = None) -> list[str]:
@@ -140,10 +185,155 @@ async def add_security_headers(request: Request, call_next):
         )
     return response
 
-app.include_router(auth_router)
-app.include_router(analyses_router)
+
+@app.middleware("http")
+async def request_id_and_access_log(request: Request, call_next):
+    """Inject X-Request-ID correlation header and emit structured JSON access logs."""
+    request_id = _resolve_incoming_request_id(request.headers.get("x-request-id"))
+    request.state.request_id = request_id
+    token = _request_id_var.set(request_id)
+    started = time.perf_counter()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        response.headers["X-Request-ID"] = request_id
+        return response
+    finally:
+        duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
+        access_logger.info(
+            json.dumps(
+                {
+                    "event": "http_request",
+                    "request_id": request_id,
+                    "method": request.method,
+                    "path": request.url.path,
+                    "status_code": status_code,
+                    "duration_ms": duration_ms,
+                    "client_ip": get_client_ip(request),
+                },
+                sort_keys=True,
+            )
+        )
+        _request_id_var.reset(token)
+
+
+def _error_response(
+    *,
+    request: Request,
+    status_code: int,
+    error_code: str,
+    detail: object,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    request_id = get_request_id(request)
+    response_headers = dict(headers) if headers else {}
+    response_headers["X-Request-ID"] = request_id
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "error_code": error_code,
+            "detail": detail,
+            "request_id": request_id,
+        },
+        headers=response_headers,
+    )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(
+    request: Request,
+    exc: StarletteHTTPException,
+) -> JSONResponse:
+    error_code = HTTP_ERROR_CODES.get(exc.status_code, f"HTTP_{exc.status_code}")
+    return _error_response(
+        request=request,
+        status_code=exc.status_code,
+        error_code=error_code,
+        detail=exc.detail,
+        headers=dict(exc.headers) if exc.headers else None,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    request: Request,
+    exc: RequestValidationError,
+) -> JSONResponse:
+    return _error_response(
+        request=request,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        error_code="VALIDATION_ERROR",
+        detail=jsonable_encoder(exc.errors()),
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(
+    request: Request,
+    exc: Exception,
+) -> JSONResponse:
+    request_id = get_request_id(request)
+    logger.exception(
+        "Unhandled exception on %s %s (request_id=%s)",
+        request.method,
+        request.url.path,
+        request_id,
+    )
+    return _error_response(
+        request=request,
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        error_code="INTERNAL_SERVER_ERROR",
+        detail="An internal server error occurred.",
+    )
+
+
+app.include_router(v1_router)
+app.include_router(legacy_api_router)
+
+
+def _check_mongodb_readiness(target_app: FastAPI) -> bool:
+    db = getattr(target_app.state, "database", None)
+    try:
+        if db is not None and callable(getattr(db, "command", None)):
+            db.command("ping")
+            return True
+        if db is not None and hasattr(db, "client"):
+            db.client.admin.command("ping")
+            return True
+        get_mongo_client().admin.command("ping")
+        return True
+    except Exception:
+        logger.exception("MongoDB readiness ping failed")
+        return False
+
+
+def _readiness_response(target_app: FastAPI) -> JSONResponse:
+    mongo_ok = _check_mongodb_readiness(target_app)
+    body = {
+        "status": "ok" if mongo_ok else "degraded",
+        "checks": {"mongodb": "ok" if mongo_ok else "unavailable"},
+    }
+    return JSONResponse(
+        status_code=(
+            status.HTTP_200_OK
+            if mongo_ok
+            else status.HTTP_503_SERVICE_UNAVAILABLE
+        ),
+        content=body,
+    )
+
+
+@app.get("/health/live")
+def health_live():
+    return {"status": "ok"}
+
+
+@app.get("/health/ready")
+def health_ready(request: Request) -> JSONResponse:
+    return _readiness_response(request.app)
 
 
 @app.get("/health")
-def health_check():
-    return {"status": "ok"}
+def health_check(request: Request) -> JSONResponse:
+    return _readiness_response(request.app)

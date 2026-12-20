@@ -76,7 +76,11 @@ export function HistoryPage({
       const items = page?.items ?? [];
       setNextCursor(page?.next_cursor ?? null);
       setHasMore(Boolean(page?.has_more));
-      onAnalysesLoaded(items, nextStatus === "all");
+      if (nextStatus === "all" && typeof page?.total === "number") {
+        onAnalysesLoaded(items, nextStatus === "all", page.total);
+      } else {
+        onAnalysesLoaded(items, nextStatus === "all");
+      }
     } catch (err) {
       setError(getErrorMessage(err, "Failed to load analysis history."));
     } finally {
@@ -98,7 +102,11 @@ export function HistoryPage({
       const items = page?.items ?? [];
       setNextCursor(page?.next_cursor ?? null);
       setHasMore(Boolean(page?.has_more));
-      onAnalysesLoaded(items, false);
+      if (statusFilter === "all" && typeof page?.total === "number") {
+        onAnalysesLoaded(items, false, page.total);
+      } else {
+        onAnalysesLoaded(items, false);
+      }
     } catch (err) {
       setError(getErrorMessage(err, "Failed to load more analyses."));
     } finally {

@@ -124,7 +124,7 @@ class HitlLifecycleTests(unittest.TestCase):
         again = self.client.post("/api/analyses/cancel-active-1/cancel")
         self.assertEqual(again.status_code, 409)
 
-    @patch("server.routes.run_analysis")
+    @patch("server.services.analysis_runner.run_analysis")
     def test_rerun_with_feedback_resets_state_and_passes_feedback_into_prompts(
         self,
         run_analysis_mock,

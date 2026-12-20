@@ -152,7 +152,7 @@ class AuthAndIsolationTests(unittest.TestCase):
             401,
         )
 
-    @patch("server.routes.run_analysis")
+    @patch("server.services.analysis_runner.run_analysis")
     def test_per_user_isolation_blocks_listing_reading_and_mutating_other_users_analyses(
         self,
         run_analysis_mock,

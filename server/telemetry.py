@@ -242,23 +242,7 @@ def telemetry_context(tracker: TelemetryTracker | None) -> Iterator[TelemetryTra
 
 
 def tracked_chat_completion(client: object, *, stage: str | None = None, **kwargs):
-    """Execute Groq chat.completions.create while recording tokens, cost, and latency."""
-    tracker = get_current_tracker()
-    model = kwargs.get("model")
-    start = time.perf_counter()
-    if tracker is not None and stage:
-        with tracker.stage(stage):
-            response = client.chat.completions.create(**kwargs)
-    else:
-        response = client.chat.completions.create(**kwargs)
-    latency_ms = (time.perf_counter() - start) * 1000.0
-    if tracker is not None:
-        prompt_tokens, completion_tokens, total_tokens = extract_usage(response)
-        tracker.record_llm_call(
-            model=str(model) if model else None,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            total_tokens=total_tokens,
-            latency_ms=latency_ms,
-        )
-    return response
+    """Execute chat.completions.create via the resilient LLM wrapper with telemetry."""
+    from server.llm import call_chat_completion
+
+    return call_chat_completion(client, stage=stage, **kwargs)

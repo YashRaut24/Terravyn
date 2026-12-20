@@ -218,6 +218,7 @@ class AnalysisListResponse(Schema):
     items: list[AnalysisSummary]
     next_cursor: str | None = None
     has_more: bool = False
+    total: int = 0
 
 
 class CreateAnalysisRequest(Schema):

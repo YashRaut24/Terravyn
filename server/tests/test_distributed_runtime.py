@@ -183,7 +183,7 @@ class DistributedRuntimeTests(unittest.TestCase):
         self.assertEqual(frames[3][1]["status"], "awaiting_approval")
 
     @patch.dict(os.environ, {"WORKER_MODE": "external"})
-    @patch("server.routes.run_analysis")
+    @patch("server.services.analysis_runner.run_analysis")
     def test_external_worker_mode_enqueues_durable_job_claimed_exclusively_by_one_worker(
         self,
         run_analysis_mock,
@@ -519,8 +519,8 @@ class DistributedRuntimeTests(unittest.TestCase):
                 stream_finished_at = time.monotonic() - started
 
             with (
-                patch("server.db.load_analysis", side_effect=slow_load_analysis),
-                patch("server.routes.load_analysis", side_effect=slow_load_analysis),
+                patch("server.repositories.events.load_analysis", side_effect=slow_load_analysis),
+                patch("server.api.dependencies.load_analysis", side_effect=slow_load_analysis),
             ):
                 await asyncio.gather(read_stream(), ticker())
             return ticker_finished_at, stream_finished_at, frames

@@ -14,10 +14,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from server.comparison import compare_regions
 from server.grounding import apply_source_rule
+from server.llm import AnalysisBudget, budget_context, create_groq_client
 from server.prompts import (
     SYSTEM_PROMPT,
     build_planner_prompt,
     build_research_prompt,
+    wrap_untrusted_evidence,
 )
 from server.report import write_plan
 from server.schemas import (
@@ -188,7 +190,8 @@ def run_analysis(
                 timestamp=event.timestamp.isoformat(),
             )
 
-    with telemetry_context(tracker):
+    budget = AnalysisBudget.from_env()
+    with telemetry_context(tracker), budget_context(budget):
         try:
             return _run_analysis_impl(
                 analysis=analysis,
@@ -218,7 +221,7 @@ def _run_analysis_impl(
     if not model:
         raise RuntimeError("GROQ_MODEL is missing from the repository-root .env file")
 
-    client = Groq(api_key=api_key)
+    client = create_groq_client(api_key, client_cls=Groq)
     router = create_default_router()
     check_cancelled()
     analysis.status = "running"
@@ -772,7 +775,10 @@ def _run_analysis_impl(
                         {
                             "role": "tool",
                             "tool_call_id": tool_call.id,
-                            "content": json.dumps(result, ensure_ascii=False),
+                            "content": wrap_untrusted_evidence(
+                                json.dumps(result, ensure_ascii=False),
+                                source=tool_call.function.name,
+                            ),
                         }
                     )
                     if stop_region:

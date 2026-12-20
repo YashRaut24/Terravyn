@@ -108,7 +108,7 @@ class RateLimitsAndBoundsTests(unittest.TestCase):
             "RATE_LIMIT_CREATE_IP": "3",
         },
     )
-    @patch("server.routes.run_analysis", side_effect=lambda analysis, on_progress=None: analysis)
+    @patch("server.services.analysis_runner.run_analysis", side_effect=lambda analysis, on_progress=None: analysis)
     def test_create_analysis_rate_limits_per_user_and_per_ip_with_window_reset(
         self,
         _run_analysis_mock,
@@ -172,7 +172,7 @@ class RateLimitsAndBoundsTests(unittest.TestCase):
             "RATE_LIMIT_WHATIF_IP": "2",
         },
     )
-    @patch("server.routes.simulate_what_if_pricing")
+    @patch("server.api.analyses.simulate_what_if_pricing")
     def test_what_if_rate_limits_per_user_and_per_ip(self, simulate_mock):
         finding = Finding(
             id="f-1",

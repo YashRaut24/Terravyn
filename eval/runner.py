@@ -8,6 +8,7 @@ import httpx
 
 from server.agent import run_analysis
 from server.grounding import CONFIDENCE_RANK
+from server.prompts import unwrap_untrusted_evidence
 from server.schemas import Analysis
 
 SCENARIOS_PATH = Path(__file__).resolve().parent / "scenarios.json"
@@ -143,7 +144,7 @@ def run_scenario(scenario: dict) -> Analysis:
         )
         region = json.loads(f"{{{req_line.strip()}}}")["region"]
         findings_section = content.split("Findings:\n", 1)[1].split("\n\nOpen Gaps:", 1)[0]
-        findings = json.loads(findings_section)
+        findings = json.loads(unwrap_untrusted_evidence(findings_section))
         by_topic = {item["topic"]: item["id"] for item in findings}
         score_spec = mock_llm["scores"][region]
         payload = {
@@ -161,7 +162,7 @@ def run_scenario(scenario: dict) -> Analysis:
         regions_section = initial_user_content.split("Region Research & Scores:\n", 1)[1].split(
             "\n\nReturn only valid JSON", 1
         )[0]
-        regions_data = json.loads(regions_section)
+        regions_data = json.loads(unwrap_untrusted_evidence(regions_section))
         by_region = {item["region"]: item for item in regions_data}
         report_spec = mock_llm["report"]
         use_findings = report_spec.get("use_findings", {})

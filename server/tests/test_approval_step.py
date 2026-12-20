@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from server.db import load_analysis, load_traces, save_analysis
 from server.main import app
+from server.prompts import unwrap_untrusted_evidence
 from server.routes import AnalysisEventBroker, execute_analysis
 from server.schemas import (
     Analysis,
@@ -81,7 +82,7 @@ class ApprovalStepTests(unittest.TestCase):
                 )
             if "Topic Weights" in content:
                 findings_section = content.split("Findings:\n", 1)[1].split("\n\nOpen Gaps:", 1)[0]
-                recorded = json.loads(findings_section)
+                recorded = json.loads(unwrap_untrusted_evidence(findings_section))
                 by_topic = {item["topic"]: item["id"] for item in recorded}
                 return _completion(
                     json.dumps(
@@ -99,7 +100,7 @@ class ApprovalStepTests(unittest.TestCase):
             regions_section = content.split("Region Research & Scores:\n", 1)[1].split(
                 "\n\nReturn only valid JSON", 1
             )[0]
-            findings = json.loads(regions_section)[0]["findings"]
+            findings = json.loads(unwrap_untrusted_evidence(regions_section))[0]["findings"]
             return _completion(
                 json.dumps(
                     {

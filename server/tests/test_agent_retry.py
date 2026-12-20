@@ -9,6 +9,7 @@ from server.agent import (
     has_empty_tool_result,
     retry_instruction,
 )
+from server.prompts import unwrap_untrusted_evidence
 from server.schemas import (
     Analysis,
     MarketEntryPlan,
@@ -518,7 +519,7 @@ class AgentRetryTests(unittest.TestCase):
             if msg.get("role") == "tool" and msg.get("tool_call_id") == "call-bad-json"
         ]
         self.assertEqual(len(tool_messages), 1)
-        tool_payload = json.loads(tool_messages[0]["content"])
+        tool_payload = json.loads(unwrap_untrusted_evidence(tool_messages[0]["content"]))
         self.assertIn("Invalid tool call for web_search", tool_payload["error"])
         self.assertIn("valid JSON object arguments", tool_payload["next_step"])
         self.assertTrue(

@@ -203,11 +203,15 @@ class FakeCollection:
             self._docs = kept
         return SimpleNamespace(deleted_count=deleted)
 
-    def find_one(self, filter_query: dict[str, object]) -> dict[str, object] | None:
+    def find_one(
+        self,
+        filter_query: dict[str, object],
+        projection: dict[str, int] | None = None,
+    ) -> dict[str, object] | None:
         with self._lock:
             for doc in self._docs:
                 if self._matches(doc, filter_query):
-                    return deepcopy(doc)
+                    return self._project_doc(doc, projection)
         return None
 
     @classmethod
@@ -275,10 +279,81 @@ class FakeCollection:
             ]
         return FakeCursor(matches)
 
+    def count_documents(self, query: dict[str, object] | None = None) -> int:
+        query = query or {}
+        with self._lock:
+            return sum(1 for doc in self._docs if self._matches(doc, query))
+
+    @classmethod
+    def _eval_agg_expr(cls, doc: dict[str, object], expr: object) -> object:
+        if isinstance(expr, str) and expr.startswith("$"):
+            current: object = doc
+            for part in expr[1:].split("."):
+                if not isinstance(current, dict) or part not in current:
+                    return None
+                current = current[part]
+            return current
+        if isinstance(expr, dict):
+            if "$ifNull" in expr:
+                val_expr, default_expr = expr["$ifNull"]
+                val = cls._eval_agg_expr(doc, val_expr)
+                return cls._eval_agg_expr(doc, default_expr) if val is None else val
+            if "$cond" in expr:
+                cond, then_expr, else_expr = expr["$cond"]
+                return (
+                    cls._eval_agg_expr(doc, then_expr)
+                    if cls._eval_agg_expr(doc, cond)
+                    else cls._eval_agg_expr(doc, else_expr)
+                )
+            if "$in" in expr:
+                item_expr, list_expr = expr["$in"]
+                item = cls._eval_agg_expr(doc, item_expr)
+                items = cls._eval_agg_expr(doc, list_expr)
+                return item in items if isinstance(items, list) else False
+            if "$eq" in expr:
+                left, right = expr["$eq"]
+                return cls._eval_agg_expr(doc, left) == cls._eval_agg_expr(doc, right)
+            if "$gt" in expr:
+                left, right = expr["$gt"]
+                lv = cls._eval_agg_expr(doc, left)
+                rv = cls._eval_agg_expr(doc, right)
+                return lv is not None and rv is not None and lv > rv
+        return expr
+
+    def aggregate(self, pipeline: list[dict[str, object]]) -> list[dict[str, object]]:
+        with self._lock:
+            docs = [deepcopy(doc) for doc in self._docs]
+        for stage in pipeline:
+            if "$match" in stage:
+                match_q = stage["$match"]
+                docs = [doc for doc in docs if self._matches(doc, match_q)]
+            elif "$group" in stage:
+                group_spec = stage["$group"]
+                if not docs:
+                    return []
+                buckets: dict[object, dict[str, object]] = {}
+                for doc in docs:
+                    group_id = self._eval_agg_expr(doc, group_spec.get("_id"))
+                    acc = buckets.setdefault(group_id, {"_id": group_id})
+                    for field, op in group_spec.items():
+                        if field == "_id":
+                            continue
+                        if isinstance(op, dict) and "$sum" in op:
+                            val = self._eval_agg_expr(doc, op["$sum"])
+                            numeric = val if isinstance(val, (int, float)) else 0
+                            acc[field] = acc.get(field, 0) + numeric
+                docs = list(buckets.values())
+        return docs
+
 
 class FakeDatabase:
     def __init__(self) -> None:
         self._collections: dict[str, FakeCollection] = {}
+
+    def command(self, name: str) -> dict[str, object]:
+        if name == "ping":
+            return {"ok": 1.0}
+        raise ValueError(f"Unsupported fake command: {name!r}")
 
     def __getitem__(self, name: str) -> FakeCollection:
         if name not in self._collections:
@@ -334,7 +409,7 @@ class AnalysisRoutesTests(unittest.TestCase):
         app.state.event_broker = None
         app.state.rate_limiter = None
 
-    @patch("server.routes.run_analysis")
+    @patch("server.services.analysis_runner.run_analysis")
     def test_create_analysis_persists_and_runs_background_task(self, run_analysis_mock):
         def complete_analysis(analysis: Analysis, on_progress=None) -> Analysis:
             analysis.status = "awaiting_approval"
@@ -378,7 +453,7 @@ class AnalysisRoutesTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
 
     @patch(
-        "server.routes.run_analysis",
+        "server.services.analysis_runner.run_analysis",
         side_effect=RuntimeError("mongodb+srv://dbuser:supersecret@cluster.example/terravyn"),
     )
     def test_execute_analysis_sanitizes_internal_errors_and_sse_frames(self, _run_analysis_mock):
@@ -444,7 +519,7 @@ class AnalysisRoutesTests(unittest.TestCase):
                 regions=["North America"],
             )
             save_analysis(self.db, analysis)
-            with patch("server.routes.run_analysis", side_effect=exc):
+            with patch("server.services.analysis_runner.run_analysis", side_effect=exc):
                 execute_analysis(analysis.id, self.db, self.broker)
 
             fetched = self.client.get(f"/api/analyses/{analysis.id}").json()
@@ -495,7 +570,7 @@ class AnalysisRoutesTests(unittest.TestCase):
             self.assertNotIn("report", summary_item)
             self.assertNotIn("plan", summary_item)
 
-        with patch("server.db.load_traces", side_effect=AssertionError("N+1 load_traces called!")):
+        with patch("server.repositories.analyses.load_traces", side_effect=AssertionError("N+1 load_traces called!")):
             page1 = self.client.get("/api/analyses?limit=1")
             self.assertEqual(page1.status_code, 200)
             page1_body = page1.json()

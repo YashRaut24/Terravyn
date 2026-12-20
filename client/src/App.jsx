@@ -71,6 +71,7 @@ export function App() {
   const [sessionNotice, setSessionNotice] = useState(null);
   const [signingOut, setSigningOut] = useState(false);
   const [analyses, setAnalyses] = useState([]);
+  const [totalAnalysesCount, setTotalAnalysesCount] = useState(null);
   const [selectedId, setSelectedId] = useState(initialRoute.analysisId);
   const [page, setPage] = useState(initialRoute.page);
   const [initialLoading, setInitialLoading] = useState(false);
@@ -89,6 +90,9 @@ export function App() {
       const pageData = await listAnalyses({ limit: 20 });
       const items = pageData?.items ?? [];
       setAnalyses(items);
+      setTotalAnalysesCount(
+        typeof pageData?.total === "number" ? pageData.total : null
+      );
 
       const targetId =
         route.page === "workspace"
@@ -163,6 +167,7 @@ export function App() {
     setUnauthorizedHandler(() => {
       setUser(null);
       setAnalyses([]);
+      setTotalAnalysesCount(null);
       setSelectedId(null);
       setPage("workspace");
       setSelectionError(null);
@@ -196,6 +201,7 @@ export function App() {
     } finally {
       setUser(null);
       setAnalyses([]);
+      setTotalAnalysesCount(null);
       setSelectedId(null);
       setPage("workspace");
       navigateHistory("/", { replace: true });
@@ -211,6 +217,7 @@ export function App() {
       analysis,
       ...prev.filter((item) => item.id !== analysis.id),
     ]);
+    setTotalAnalysesCount((prev) => (prev === null ? null : prev + 1));
     setSelectedId(analysis.id);
     setPage("workspace");
     navigateHistory(buildAnalysisPath(analysis.id));
@@ -245,7 +252,10 @@ export function App() {
     );
   }, []);
 
-  const handleAnalysesLoaded = useCallback((items, replaceAll) => {
+  const handleAnalysesLoaded = useCallback((items, replaceAll, total) => {
+    if (typeof total === "number") {
+      setTotalAnalysesCount(total);
+    }
     const mergeItem = (existing, incoming) => {
       if (!existing) return incoming;
       const incomingTraceLen = incoming.trace?.length ?? 0;
@@ -319,6 +329,9 @@ export function App() {
   );
 
   const handleAnalysisDeleted = useCallback((deletedId) => {
+    setTotalAnalysesCount((prev) =>
+      prev === null ? null : Math.max(0, prev - 1)
+    );
     setAnalyses((prev) => {
       const remaining = prev.filter((item) => item.id !== deletedId);
       setSelectedId((prevSelected) => {
@@ -405,7 +418,7 @@ export function App() {
                 className={`nav-tab ${page === "history" ? "nav-tab--active" : ""}`}
                 onClick={openHistoryTab}
               >
-                History ({analyses.length})
+                History ({totalAnalysesCount ?? analyses.length})
               </button>
             </nav>
           )}

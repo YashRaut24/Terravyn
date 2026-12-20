@@ -6,10 +6,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY server/requirements.txt /app/server/requirements.txt
-RUN pip install --no-cache-dir -r /app/server/requirements.txt
+COPY server/requirements.lock /app/server/requirements.lock
+RUN pip install --no-cache-dir -r /app/server/requirements.lock
 
-COPY server /app/server
+# Copy only runtime backend code and seed data (exclude server/tests/).
+COPY server/*.py /app/server/
+COPY server/api /app/server/api
+COPY server/services /app/server/services
+COPY server/repositories /app/server/repositories
+COPY server/data /app/server/data
 
 RUN useradd --create-home --shell /bin/sh terravyn \
     && chown -R terravyn:terravyn /app

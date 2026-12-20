@@ -330,4 +330,27 @@ describe("App end-to-end user workflows", () => {
       "/api/analyses/live-1/stream?after_seq=5"
     );
   });
+
+  it("displays the server-reported total count in the History tab badge", async () => {
+    const first = makeAnalysis({
+      id: "total-1",
+      product: "Total Count Product",
+      status: "approved",
+    });
+    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
+    vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
+    vi.spyOn(api, "listAnalyses").mockResolvedValue({
+      items: [first],
+      next_cursor: "cursor-next",
+      has_more: true,
+      total: 42,
+    });
+    vi.spyOn(api, "getAnalysis").mockResolvedValue(first);
+
+    render(<App />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "History (42)" })).toBeInTheDocument()
+    );
+  });
 });

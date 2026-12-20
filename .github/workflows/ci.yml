@@ -16,7 +16,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Install backend dependencies
-        run: pip install -r server/requirements.txt
+        run: pip install -r server/requirements.lock
       - name: Run backend unit test suite
         run: python -m unittest discover -s server/tests -v
       - name: Run evaluation unit tests
@@ -44,7 +44,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Install backend dependencies
-        run: pip install -r server/requirements.txt
+        run: pip install -r server/requirements.lock
       - name: Run live MongoDB integration tests
         env:
           RUN_LIVE_MONGODB_TESTS: "true"

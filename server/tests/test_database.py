@@ -10,10 +10,13 @@ from fastapi.testclient import TestClient
 import server.db as db_module
 from server.db import (
     ANALYSES_COLLECTION,
+    ANALYSIS_EVENT_COUNTERS_COLLECTION,
+    ANALYSIS_EVENTS_COLLECTION,
     ANALYSIS_JOBS_COLLECTION,
     TRACES_COLLECTION,
     close_mongo_client,
     ensure_indexes,
+    get_analysis_status,
     get_mongo_client,
     list_analyses_from_db,
     list_analysis_summaries_from_db,
@@ -21,10 +24,12 @@ from server.db import (
     load_traces,
     purge_expired_analyses,
     save_analysis,
+    save_stream_event,
     save_trace_event,
 )
 from server.queue import enqueue_analysis_job
 from server.main import app
+from server.prompts import unwrap_untrusted_evidence
 from server.routes import AnalysisEventBroker, execute_analysis
 from server.schemas import AgentState, Analysis, Finding, TraceEvent
 from server.tests.test_analysis_routes import FakeDatabase, create_test_auth
@@ -122,7 +127,7 @@ class DatabasePersistenceTests(unittest.TestCase):
         self.assertEqual([e.seq for e in loaded.trace], list(range(1, 13)))
         self.assertEqual(loaded.agent_states["North America"].findings[0].id, "f-1")
 
-        with patch("server.db.load_traces", side_effect=AssertionError("Unexpected trace query")):
+        with patch("server.repositories.analyses.load_traces", side_effect=AssertionError("Unexpected trace query")):
             listed = list_analyses_from_db(self.db)
             self.assertEqual(len(listed), 1)
             self.assertEqual(listed[0].trace, [])
@@ -157,8 +162,17 @@ class DatabasePersistenceTests(unittest.TestCase):
         decisions = load_traces(self.db, "a-1", kind="decision")
         self.assertEqual([item.seq for item in decisions], [2])
 
-        after_one = load_traces(self.db, "a-1", after_seq=1)
+        with patch.object(
+            self.db[TRACES_COLLECTION],
+            "find",
+            wraps=self.db[TRACES_COLLECTION].find,
+        ) as find_spy:
+            after_one = load_traces(self.db, "a-1", after_seq=1)
         self.assertEqual([item.seq for item in after_one], [2])
+        self.assertEqual(
+            find_spy.call_args.args[0],
+            {"analysis_id": "a-1", "seq": {"$gt": 1}},
+        )
 
     @patch.dict(os.environ, {"GROQ_API_KEY": "test-key", "GROQ_MODEL": "test-model"})
     @patch("server.agent.create_default_router")
@@ -203,7 +217,7 @@ class DatabasePersistenceTests(unittest.TestCase):
                 )
             if "Topic Weights" in content:
                 findings_section = content.split("Findings:\n", 1)[1].split("\n\nOpen Gaps:", 1)[0]
-                recorded = json.loads(findings_section)
+                recorded = json.loads(unwrap_untrusted_evidence(findings_section))
                 by_topic = {item["topic"]: item["id"] for item in recorded}
                 return _completion(
                     json.dumps(
@@ -221,7 +235,7 @@ class DatabasePersistenceTests(unittest.TestCase):
             regions_section = content.split("Region Research & Scores:\n", 1)[1].split(
                 "\n\nReturn only valid JSON", 1
             )[0]
-            findings = json.loads(regions_section)[0]["findings"]
+            findings = json.loads(unwrap_untrusted_evidence(regions_section))[0]["findings"]
             return _completion(
                 json.dumps(
                     {
@@ -289,11 +303,13 @@ class DatabasePersistenceTests(unittest.TestCase):
         self.assertEqual(missing_traces.status_code, 404)
 
     def test_mongo_client_is_lazy_and_closed_cleanly(self):
-        self.assertIsNone(db_module._client)
+        from server.repositories import mongo as mongo_repo
+
+        self.assertIsNone(mongo_repo._client)
         mock_client = Mock()
         with (
             patch.dict(os.environ, {"MONGODB_URI": "mongodb://localhost:27017"}),
-            patch("server.db.MongoClient", return_value=mock_client) as client_cls,
+            patch("server.repositories.mongo.MongoClient", return_value=mock_client) as client_cls,
         ):
             first = get_mongo_client()
             second = get_mongo_client()
@@ -302,7 +318,7 @@ class DatabasePersistenceTests(unittest.TestCase):
             client_cls.assert_called_once()
             close_mongo_client()
             mock_client.close.assert_called_once()
-            self.assertIsNone(db_module._client)
+            self.assertIsNone(mongo_repo._client)
 
     def test_retention_policy_sets_ttl_and_purges_only_expired_terminal_runs(self):
         now = datetime.now(timezone.utc)
@@ -342,6 +358,18 @@ class DatabasePersistenceTests(unittest.TestCase):
         for item in (old_approved, old_running, fresh_approved):
             save_analysis(self.db, item)
             enqueue_analysis_job(self.db, item.id)
+            save_stream_event(self.db, item.id, "status_changed", {"status": item.status})
+
+        counter_doc = self.db[ANALYSIS_EVENT_COUNTERS_COLLECTION].find_one(
+            {"_id": "fresh-approved"}
+        )
+        self.assertIsNotNone(counter_doc)
+        self.assertIsInstance(counter_doc.get("expires_at"), datetime)
+        ensure_indexes(self.db)
+        self.assertIn(
+            ([("expires_at", 1)], {"expireAfterSeconds": 0}),
+            self.db[ANALYSIS_EVENT_COUNTERS_COLLECTION].indexes,
+        )
 
         raw_fresh = self.db[ANALYSES_COLLECTION].find_one({"id": "fresh-approved"})
         self.assertIsNotNone(raw_fresh)
@@ -351,15 +379,126 @@ class DatabasePersistenceTests(unittest.TestCase):
         summary = purge_expired_analyses(self.db, retention_days=90)
         self.assertEqual(
             summary,
-            {"analyses_deleted": 1, "traces_deleted": 1, "jobs_deleted": 1},
+            {
+                "analyses_deleted": 1,
+                "traces_deleted": 1,
+                "jobs_deleted": 1,
+                "events_deleted": 1,
+                "counters_deleted": 1,
+            },
         )
         self.assertIsNone(load_analysis(self.db, "expired-approved"))
         self.assertEqual(load_traces(self.db, "expired-approved"), [])
         self.assertIsNone(
             self.db[ANALYSIS_JOBS_COLLECTION].find_one({"analysis_id": "expired-approved"})
         )
+        self.assertEqual(
+            list(self.db[ANALYSIS_EVENTS_COLLECTION].find({"analysis_id": "expired-approved"})),
+            [],
+        )
+        self.assertIsNone(
+            self.db[ANALYSIS_EVENT_COUNTERS_COLLECTION].find_one({"_id": "expired-approved"})
+        )
         self.assertIsNotNone(load_analysis(self.db, "old-running"))
         self.assertIsNotNone(load_analysis(self.db, "fresh-approved"))
+
+    def test_list_analysis_summaries_returns_total_count_across_pages(self):
+        for i in range(3):
+            save_analysis(
+                self.db,
+                Analysis(
+                    id=f"page-total-{i}",
+                    owner_id=self.user.id,
+                    product=f"Bottle {i}",
+                    price_band="mid-range",
+                    target_customer="commuters",
+                    regions=["North America"],
+                    status="approved",
+                ),
+            )
+        page = list_analysis_summaries_from_db(self.db, limit=1, owner_id=self.user.id)
+        self.assertEqual(len(page.items), 1)
+        self.assertTrue(page.has_more)
+        self.assertEqual(page.total, 3)
+
+        page2 = list_analysis_summaries_from_db(
+            self.db,
+            limit=1,
+            cursor=page.next_cursor,
+            owner_id=self.user.id,
+        )
+        self.assertEqual(len(page2.items), 1)
+        self.assertEqual(page2.total, 3)
+
+    def test_get_analysis_status_uses_status_projection_and_skips_traces(self):
+        analysis = Analysis(
+            id="status-only-1",
+            owner_id=self.user.id,
+            product="Bottle",
+            price_band="mid-range",
+            target_customer="commuters",
+            regions=["North America"],
+            status="running",
+            trace=[TraceEvent(seq=1, kind="plan", stage="research_plan", summary="Planned")],
+        )
+        save_analysis(self.db, analysis)
+
+        with (
+            patch.object(
+                self.db[ANALYSES_COLLECTION],
+                "find_one",
+                wraps=self.db[ANALYSES_COLLECTION].find_one,
+            ) as find_one_spy,
+            patch.object(
+                self.db[TRACES_COLLECTION],
+                "find",
+                wraps=self.db[TRACES_COLLECTION].find,
+            ) as traces_find_spy,
+        ):
+            self.assertEqual(get_analysis_status(self.db, "status-only-1"), "running")
+            self.assertIsNone(get_analysis_status(self.db, "does-not-exist"))
+
+        self.assertEqual(
+            find_one_spy.call_args_list[0].args,
+            ({"id": "status-only-1"}, {"_id": 0, "status": 1}),
+        )
+        traces_find_spy.assert_not_called()
+
+    @patch("server.services.analysis_runner.run_analysis")
+    def test_execute_analysis_is_cancelled_uses_lightweight_status_check(
+        self,
+        run_analysis_mock,
+    ):
+        analysis = Analysis(
+            id="cancel-light-1",
+            owner_id=self.user.id,
+            product="Bottle",
+            price_band="mid-range",
+            target_customer="commuters",
+            regions=["North America"],
+            status="pending",
+        )
+        save_analysis(self.db, analysis)
+
+        observed = []
+
+        def fake_run(item, on_progress=None, should_cancel=None):
+            observed.append(should_cancel())
+            self.db[ANALYSES_COLLECTION].update_one(
+                {"id": item.id},
+                {"$set": {"status": "cancelled"}},
+            )
+            observed.append(should_cancel())
+            return item
+
+        run_analysis_mock.side_effect = fake_run
+
+        with patch("server.services.analysis_runner.load_analysis", wraps=load_analysis) as load_spy:
+            execute_analysis(analysis.id, self.db, self.broker)
+
+        self.assertEqual(observed, [False, True])
+        # Once on initial load + once after cancellation return; never inside should_cancel().
+        self.assertLessEqual(load_spy.call_count, 2)
 
 
 if __name__ == "__main__":

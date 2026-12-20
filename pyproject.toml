@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "terravyn"
+version = "0.1.0"
+description = "Evidence-backed market-entry research agent with weighted scoring, grounding checks, live SSE traces, and human-in-the-loop approval."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.165.0,<1.0.0",
+    "uvicorn[standard]>=0.54.0,<1.0.0",
+    "pydantic>=2.14.4,<3.0.0",
+    "pymongo>=4.20.2,<5.0.0",
+    "python-dotenv>=1.2.4,<2.0.0",
+    "httpx>=0.29.0,<1.0.0",
+    "groq>=1.7.0,<2.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.9.0",
+    "mypy>=1.14.0",
+    "coverage>=7.6.0",
+    "pip-audit>=2.7.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["server*", "eval*"]
+exclude = ["server.tests*"]

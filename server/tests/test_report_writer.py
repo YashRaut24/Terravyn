@@ -4,6 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from server.prompts import unwrap_untrusted_evidence
 from server.report import write_plan
 from server.schemas import AgentState, Analysis, Finding, RegionScore, TopicScore
 from server.scoring import TOPIC_WEIGHTS
@@ -439,7 +440,7 @@ class ReportWriterTests(unittest.TestCase):
             prompt_text = kwargs["messages"][-1]["content"]
             if "Topic Weights" in prompt_text:
                 findings_section = prompt_text.split("Findings:\n", 1)[1].split("\n\nOpen Gaps:", 1)[0]
-                recorded = json.loads(findings_section)
+                recorded = json.loads(unwrap_untrusted_evidence(findings_section))
                 by_topic = {item["topic"]: item["id"] for item in recorded}
                 return _completion(
                     {
@@ -452,7 +453,7 @@ class ReportWriterTests(unittest.TestCase):
                 )
 
             regions_section = prompt_text.split("Region Research & Scores:\n", 1)[1].split("\n\nReturn only valid JSON", 1)[0]
-            regions_data = json.loads(regions_section)
+            regions_data = json.loads(unwrap_untrusted_evidence(regions_section))
             findings = regions_data[0]["findings"]
             demand_finding = next(item for item in findings if item["topic"] == "demand")
             return _completion(

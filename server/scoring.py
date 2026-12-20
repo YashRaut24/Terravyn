@@ -9,7 +9,8 @@ from dotenv import load_dotenv
 from groq import Groq
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from server.prompts import SYSTEM_PROMPT, build_scoring_prompt
+from server.llm import create_groq_client
+from server.prompts import SYSTEM_PROMPT, build_scoring_prompt, wrap_untrusted_evidence
 from server.telemetry import (
     TelemetryTracker,
     telemetry_context,
@@ -147,7 +148,7 @@ def _resolve_groq_client(
             raise RuntimeError(
                 "GROQ_API_KEY is missing from the repository-root .env file"
             )
-        client = Groq(api_key=api_key)
+        client = create_groq_client(api_key, client_cls=Groq)
 
     if model is None:
         model = os.getenv("GROQ_MODEL")
@@ -300,10 +301,14 @@ def _research_price_band_topic(
         return None
 
     active_client, active_model = _resolve_groq_client(client, model)
+    fenced_results = wrap_untrusted_evidence(
+        json.dumps(results, ensure_ascii=False),
+        source="web_search",
+    )
     prompt = (
         f"Analyze how shifting the price band to {price_band!r} changes {topic} for "
         f"{analysis.product!r} (target customer: {analysis.target_customer!r}) in {region!r}.\n"
-        f"Search results:\n{json.dumps(results, ensure_ascii=False)}\n\n"
+        f"Search results:\n{fenced_results}\n\n"
         'Return only valid JSON: {"claim":"...","evidence":"...","source_url":null,"confidence":"low|medium|high","open_gaps":[]}'
     )
     try:
