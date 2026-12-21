@@ -78,7 +78,7 @@ export function DemoSandboxPage({ onBack, onSignUp, onNotify = null }) {
       </section>
 
       <ScoreTable analysis={analysis} />
-      <ReportView analysis={analysis} onFeedback={handleFeedback} />
+      <ReportView analysis={analysis} readOnly onFeedback={handleFeedback} />
       <LiveTraceView
         analysis={analysis}
         onAnalysisUpdate={() => {}}

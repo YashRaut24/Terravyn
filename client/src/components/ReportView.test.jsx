@@ -1,7 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import * as api from "../api/client";
 import { makeAnalysis } from "../test/fixtures";
 import { ReportView } from "./ReportView";
 
@@ -147,5 +148,46 @@ describe("ReportView", () => {
       "false"
     );
     expect(onFeedback).toHaveBeenLastCalledWith(null, "fb-1");
+  });
+
+  it("creates, lists, and revokes shareable snapshot links for owners", async () => {
+    const user = userEvent.setup();
+    const onNotify = vi.fn();
+    const analysis = makeAnalysis({ id: "share-ui-1" });
+
+    vi.spyOn(api, "listShareLinks").mockResolvedValueOnce([]);
+    vi.spyOn(api, "createShareLink").mockResolvedValueOnce({
+      id: "sh-1",
+      analysis_id: "share-ui-1",
+      token: "tok-xyz",
+      share_url: "http://localhost:5173/shared/tok-xyz",
+      expires_at: "2026-12-28T10:00:00Z",
+      created_at: "2026-12-21T10:00:00Z",
+    });
+    vi.spyOn(api, "revokeShareLink").mockResolvedValueOnce({
+      status: "revoked",
+      id: "sh-1",
+    });
+
+    render(<ReportView analysis={analysis} canShare onNotify={onNotify} />);
+
+    await user.click(screen.getByRole("button", { name: "Share Link" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Create Share Link" })
+      ).toBeInTheDocument()
+    );
+
+    await user.click(screen.getByRole("button", { name: "Create Share Link" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Shareable snapshot URL")).toHaveValue(
+        "http://localhost:5173/shared/tok-xyz"
+      )
+    );
+
+    await user.click(screen.getByRole("button", { name: "Revoke" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument()
+    );
   });
 });

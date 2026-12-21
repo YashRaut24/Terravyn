@@ -15,6 +15,7 @@ from server.db import (
     ANALYSIS_JOBS_COLLECTION,
     AUTH_TOKENS_COLLECTION,
     SESSIONS_COLLECTION,
+    SHARE_LINKS_COLLECTION,
     TRACES_COLLECTION,
     USERS_COLLECTION,
     get_database,
@@ -342,6 +343,7 @@ def delete_user_account(db: Database, user_id: str, password: str) -> bool:
     db[ANALYSES_COLLECTION].delete_many({"owner_id": user_id})
     db[SESSIONS_COLLECTION].delete_many({"user_id": user_id})
     db[AUTH_TOKENS_COLLECTION].delete_many({"user_id": user_id})
+    db[SHARE_LINKS_COLLECTION].delete_many({"owner_id": user_id})
     db[USERS_COLLECTION].delete_one({"id": user_id})
     return True
 

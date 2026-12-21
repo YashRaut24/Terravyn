@@ -21,6 +21,7 @@ ANALYSIS_EVENT_COUNTERS_COLLECTION = "analysis_event_counters"
 SEARCH_CACHE_COLLECTION = "search_cache"
 RATE_LIMITS_COLLECTION = "rate_limits"
 AUTH_TOKENS_COLLECTION = "auth_tokens"
+SHARE_LINKS_COLLECTION = "share_links"
 DEFAULT_ANALYSIS_RETENTION_DAYS = 90
 
 _client_lock = threading.Lock()
@@ -145,3 +146,8 @@ def ensure_indexes(db: Database) -> None:
     auth_tokens.create_index([("token_hash", 1)], unique=True)
     auth_tokens.create_index([("user_id", 1), ("purpose", 1)])
     auth_tokens.create_index([("expires_at", 1)], expireAfterSeconds=0)
+
+    share_links = db[SHARE_LINKS_COLLECTION]
+    share_links.create_index([("token_hash", 1)], unique=True)
+    share_links.create_index([("analysis_id", 1), ("owner_id", 1)])
+    share_links.create_index([("expires_at", 1)], expireAfterSeconds=0)

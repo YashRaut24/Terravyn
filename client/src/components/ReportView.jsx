@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { createShareLink, listShareLinks, revokeShareLink } from "../api/client";
+import { getErrorMessage } from "../utils/errors";
+import {
+  downloadReportCsv,
+  downloadReportHtml,
+  printReportAsPdf,
+} from "../utils/reportExport";
+
 const FEEDBACK_STORAGE_KEY = "terravyn_report_feedback";
 
 function readStoredFeedback(analysisId) {
@@ -115,15 +123,97 @@ function ClaimItem({ claim, finding }) {
   );
 }
 
-export function ReportView({ analysis, onFeedback = null }) {
+export function ReportView({
+  analysis,
+  onFeedback = null,
+  onNotify = null,
+  readOnly = false,
+  canShare = false,
+}) {
   const [viewMode, setViewMode] = useState("structured");
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareTtl, setShareTtl] = useState(168);
+  const [shareLoading, setShareLoading] = useState(false);
+  const [shareError, setShareError] = useState(null);
+  const [latestShareUrl, setLatestShareUrl] = useState(null);
+  const [activeShares, setActiveShares] = useState([]);
   const [feedback, setFeedback] = useState(() => readStoredFeedback(analysis?.id));
 
   useEffect(() => {
     setFeedback(readStoredFeedback(analysis?.id));
+    setShareOpen(false);
+    setLatestShareUrl(null);
+    setActiveShares([]);
+    setShareError(null);
   }, [analysis?.id]);
+
+  async function handleToggleShare() {
+    const nextOpen = !shareOpen;
+    setShareOpen(nextOpen);
+    if (!nextOpen || !canShare || readOnly) return;
+    setShareError(null);
+    try {
+      const items = await listShareLinks(analysis.id);
+      setActiveShares(Array.isArray(items) ? items : []);
+    } catch (err) {
+      setShareError(getErrorMessage(err, "Unable to load active share links."));
+    }
+  }
+
+  async function handleCreateShare() {
+    setShareLoading(true);
+    setShareError(null);
+    try {
+      const created = await createShareLink(analysis.id, shareTtl);
+      setLatestShareUrl(created.share_url);
+      setActiveShares((prev) => [
+        {
+          id: created.id,
+          analysis_id: created.analysis_id,
+          expires_at: created.expires_at,
+          created_at: created.created_at,
+        },
+        ...prev,
+      ]);
+      onNotify?.("Shareable read-only link created.", "success");
+    } catch (err) {
+      setShareError(getErrorMessage(err, "Failed to create share link."));
+    } finally {
+      setShareLoading(false);
+    }
+  }
+
+  async function handleRevokeShare(shareId) {
+    setShareError(null);
+    try {
+      await revokeShareLink(analysis.id, shareId);
+      setActiveShares((prev) => prev.filter((item) => item.id !== shareId));
+      onNotify?.("Share link revoked.", "info");
+    } catch (err) {
+      setShareError(getErrorMessage(err, "Failed to revoke share link."));
+    }
+  }
+
+  async function handleCopyShareUrl() {
+    if (!latestShareUrl) return;
+    try {
+      await navigator.clipboard.writeText(latestShareUrl);
+      onNotify?.("Share link copied to clipboard.", "success");
+    } catch {
+      setShareError("Could not copy link automatically. Select and copy it below.");
+    }
+  }
+
+  function handleExportPdf() {
+    const opened = printReportAsPdf(analysis);
+    if (!opened) {
+      setCopyError("Popup blocked. Allow popups or download the HTML report to print.");
+    } else {
+      setCopyError(null);
+    }
+  }
 
   function handleFeedback(vote) {
     const next = feedback === vote ? null : vote;
@@ -230,14 +320,114 @@ export function ReportView({ analysis, onFeedback = null }) {
           {viewMode === "markdown" && (
             <button
               type="button"
-              className="btn-secondary"
+              className="btn-secondary btn-sm"
               onClick={handleCopyMarkdown}
             >
               {copied ? "Copied!" : "Copy Markdown"}
             </button>
           )}
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => downloadReportCsv(analysis)}
+          >
+            Export CSV
+          </button>
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => downloadReportHtml(analysis)}
+          >
+            Export HTML
+          </button>
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={handleExportPdf}
+          >
+            Export PDF
+          </button>
+          {canShare && !readOnly && (
+            <button
+              type="button"
+              className="btn-primary btn-sm"
+              aria-expanded={shareOpen}
+              onClick={() => void handleToggleShare()}
+            >
+              {shareOpen ? "Close Share" : "Share Link"}
+            </button>
+          )}
         </div>
       </div>
+
+      {shareOpen && canShare && !readOnly && (
+        <div className="share-panel" aria-label="Share report snapshot">
+          <div className="share-panel-row">
+            <label htmlFor="share-ttl-select">Link expires in</label>
+            <select
+              id="share-ttl-select"
+              value={shareTtl}
+              onChange={(event) => setShareTtl(Number(event.target.value))}
+              disabled={shareLoading}
+            >
+              <option value={24}>24 hours</option>
+              <option value={168}>7 days</option>
+              <option value={720}>30 days</option>
+            </select>
+            <button
+              type="button"
+              className="btn-primary btn-sm"
+              onClick={() => void handleCreateShare()}
+              disabled={shareLoading}
+            >
+              {shareLoading ? "Creating..." : "Create Share Link"}
+            </button>
+          </div>
+
+          {latestShareUrl && (
+            <div className="share-url-box">
+              <input
+                type="text"
+                readOnly
+                aria-label="Shareable snapshot URL"
+                value={latestShareUrl}
+              />
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => void handleCopyShareUrl()}
+              >
+                Copy Link
+              </button>
+            </div>
+          )}
+
+          {shareError && (
+            <p className="form-error" role="alert">
+              {shareError}
+            </p>
+          )}
+
+          {activeShares.length > 0 && (
+            <ul className="share-list">
+              {activeShares.map((item) => (
+                <li key={item.id} className="share-list-item">
+                  <span className="muted-text">
+                    Expires {formatTimestamp(item.expires_at)}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-danger btn-sm"
+                    onClick={() => void handleRevokeShare(item.id)}
+                  >
+                    Revoke
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {copyError && (
         <p className="form-error" role="alert">

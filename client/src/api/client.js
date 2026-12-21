@@ -180,3 +180,30 @@ export function getAnalysisStreamUrl(analysisId, afterSeq = 0) {
   const query = params.toString();
   return `${baseURL}${path}${query ? `?${query}` : ""}`;
 }
+
+export async function createShareLink(analysisId, expiresInHours = 168) {
+  const { data } = await apiClient.post(
+    `/api/v1/analyses/${encodeURIComponent(analysisId)}/share`,
+    { expires_in_hours: expiresInHours }
+  );
+  return data;
+}
+
+export async function listShareLinks(analysisId) {
+  const { data } = await apiClient.get(
+    `/api/v1/analyses/${encodeURIComponent(analysisId)}/shares`
+  );
+  return data;
+}
+
+export async function revokeShareLink(analysisId, shareId) {
+  const { data } = await apiClient.delete(
+    `/api/v1/analyses/${encodeURIComponent(analysisId)}/shares/${encodeURIComponent(shareId)}`
+  );
+  return data;
+}
+
+export async function getSharedSnapshot(token) {
+  const { data } = await apiClient.get(`/api/v1/shared/${encodeURIComponent(token)}`);
+  return data;
+}

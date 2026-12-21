@@ -61,6 +61,12 @@ const DemoSandboxPage = lazy(() =>
   }))
 );
 
+const SharedReportPage = lazy(() =>
+  import("./components/SharedReportPage").then((mod) => ({
+    default: mod.SharedReportPage,
+  }))
+);
+
 function normalizePathname(pathname) {
   const raw = String(pathname || "/").trim();
   if (!raw || raw === "/") return "/";
@@ -89,6 +95,17 @@ export function parseAppRoute(pathname) {
   }
   if (normalized === "/demo") {
     return { page: "demo", analysisId: null };
+  }
+  const sharedMatch = normalized.match(/^\/shared\/([^/]+)$/);
+  if (sharedMatch) {
+    try {
+      const token = decodeURIComponent(sharedMatch[1]).trim();
+      if (token) {
+        return { page: "shared", analysisId: null, shareToken: token };
+      }
+    } catch {
+      return { page: "not_found", analysisId: null };
+    }
   }
   const match = normalized.match(/^\/analyses\/([^/]+)$/);
   if (match) {
@@ -139,6 +156,7 @@ export function App() {
   const [analyses, setAnalyses] = useState([]);
   const [totalAnalysesCount, setTotalAnalysesCount] = useState(null);
   const [selectedId, setSelectedId] = useState(initialRoute.analysisId);
+  const [shareToken, setShareToken] = useState(initialRoute.shareToken ?? null);
   const [page, setPage] = useState(initialRoute.page);
   const [currentPath, setCurrentPath] = useState(() =>
     typeof window !== "undefined" ? window.location.pathname : "/"
@@ -592,6 +610,7 @@ export function App() {
       const route = parseAppRoute(nextPath);
       setCurrentPath(nextPath);
       setPage(route.page);
+      setShareToken(route.shareToken ?? null);
       setSelectionError(null);
       if (route.page === "workspace" && route.analysisId) {
         void handleSelectAnalysis(route.analysisId, { pushRoute: false });
@@ -723,7 +742,24 @@ export function App() {
           </div>
         )}
 
-        {page === "demo" ? (
+        {page === "shared" && shareToken ? (
+          <Suspense
+            fallback={
+              <section className="card">
+                <div className="state-banner state-banner--loading" role="status">
+                  <span className="spinner" aria-hidden="true" />
+                  <span>Loading shared report...</span>
+                </div>
+              </section>
+            }
+          >
+            <SharedReportPage
+              token={shareToken}
+              onBack={openWorkspaceTab}
+              onNotify={pushToast}
+            />
+          </Suspense>
+        ) : page === "demo" ? (
           <Suspense
             fallback={
               <section className="card">
@@ -867,6 +903,8 @@ export function App() {
                 <ReportView
                   analysis={selectedAnalysis}
                   onFeedback={handleReportFeedback}
+                  onNotify={pushToast}
+                  canShare={Boolean(user)}
                 />
                 <LiveTraceView
                   analysis={selectedAnalysis}

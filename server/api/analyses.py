@@ -36,15 +36,23 @@ from server.repositories.events import (
     poll_stream_state_async,
 )
 from server.repositories.mongo import ANALYSIS_JOBS_COLLECTION, get_database
+from server.repositories.shares import (
+    create_share_link,
+    list_share_links,
+    revoke_share_link,
+)
 from server.schemas import (
     Analysis,
     AnalysisListResponse,
     AnalysisStatus,
     ApproveAnalysisRequest,
     CreateAnalysisRequest,
+    CreateShareLinkRequest,
     ObservabilitySummary,
     RejectAnalysisRequest,
     RerunAnalysisRequest,
+    ShareLinkListItem,
+    ShareLinkResponse,
     TraceEvent,
     TraceKind,
     UserPublic,
@@ -705,3 +713,63 @@ def what_if_pricing(
         response.saved = True
 
     return response
+
+
+@router.post(
+    "/{analysis_id}/share",
+    response_model=ShareLinkResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_analysis_share_link(
+    analysis_id: str,
+    payload: CreateShareLinkRequest = Body(default_factory=CreateShareLinkRequest),
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> ShareLinkResponse:
+    """Create a tokenized, expiring read-only public snapshot link for an analysis."""
+    analysis = load_owned_analysis(db, analysis_id, current_user)
+    if analysis.report is None and not analysis.region_scores:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only analyses with results or a generated report can be shared.",
+        )
+    return create_share_link(
+        db,
+        analysis=analysis,
+        owner_id=current_user.id,
+        expires_in_hours=payload.expires_in_hours,
+    )
+
+
+@router.get("/{analysis_id}/shares", response_model=list[ShareLinkListItem])
+def list_analysis_share_links(
+    analysis_id: str,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> list[ShareLinkListItem]:
+    """List active (non-expired) share links created for an owned analysis."""
+    load_owned_analysis(db, analysis_id, current_user)
+    return list_share_links(db, analysis_id=analysis_id, owner_id=current_user.id)
+
+
+@router.delete("/{analysis_id}/shares/{share_id}")
+def delete_analysis_share_link(
+    analysis_id: str,
+    share_id: str,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> dict[str, str]:
+    """Revoke an existing share link for an owned analysis."""
+    load_owned_analysis(db, analysis_id, current_user)
+    revoked = revoke_share_link(
+        db,
+        analysis_id=analysis_id,
+        share_id=share_id,
+        owner_id=current_user.id,
+    )
+    if not revoked:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Share link not found.",
+        )
+    return {"status": "revoked", "id": share_id}

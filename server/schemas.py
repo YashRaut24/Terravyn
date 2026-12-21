@@ -392,6 +392,41 @@ class UserDataExportResponse(Schema):
     traces: list[dict[str, object]] = Field(default_factory=list)
 
 
+class CreateShareLinkRequest(Schema):
+    expires_in_hours: int = Field(default=168, ge=1, le=720)
+
+
+class ShareLinkListItem(Schema):
+    id: str
+    analysis_id: str
+    expires_at: datetime
+    created_at: datetime
+
+
+class ShareLinkResponse(ShareLinkListItem):
+    token: str
+    share_url: str
+
+
+class SharedAnalysisSnapshot(Schema):
+    analysis_id: str
+    product: str
+    price_band: str
+    target_customer: str
+    regions: list[str]
+    status: AnalysisStatus
+    approved_region: str | None = None
+    approved_at: datetime | None = None
+    approval_note: str | None = None
+    agent_states: dict[str, AgentState] = Field(default_factory=dict)
+    region_scores: dict[str, RegionScore] = Field(default_factory=dict)
+    comparison: RegionComparison | None = None
+    report: MarketEntryPlan | None = None
+    trace: list[TraceEvent] = Field(default_factory=list)
+    created_at: datetime
+    expires_at: datetime
+
+
 def _normalize_email(value: str) -> str:
     cleaned = value.strip().lower()
     if (
