@@ -67,6 +67,11 @@ export async function listAnalyses(params) {
   return data;
 }
 
+export async function getObservability() {
+  const { data } = await apiClient.get("/api/analyses/observability");
+  return data;
+}
+
 export async function getAnalysis(analysisId) {
   const { data } = await apiClient.get(
     `/api/analyses/${encodeURIComponent(analysisId)}`

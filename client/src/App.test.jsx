@@ -341,4 +341,116 @@ describe("App end-to-end user workflows", () => {
       expect(screen.getByRole("button", { name: "History (42)" })).toBeInTheDocument()
     );
   });
+
+  it("renders landing intro panel on AuthForm when signed out", async () => {
+    window.history.replaceState({}, "", "/");
+    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
+    vi.spyOn(api, "getCurrentUser").mockRejectedValueOnce({
+      response: { status: 401 },
+    });
+
+    render(<App />);
+
+    await waitFor(() =>
+      expect(
+        screen.getByText("Compare global markets with evidence-backed research.")
+      ).toBeInTheDocument()
+    );
+    expect(screen.getByText("Grounded reports & citations")).toBeInTheDocument();
+  });
+
+  it("renders 404 screen for unknown routes and navigates back to workspace", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/nonexistent-route");
+    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
+    vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
+    vi.spyOn(api, "listAnalyses").mockResolvedValue({
+      items: [],
+      next_cursor: null,
+      has_more: false,
+    });
+
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText("Page not found")).toBeInTheDocument());
+    expect(screen.getByText("/nonexistent-route")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Back to Workspace" }));
+    await waitFor(() =>
+      expect(screen.getByText("New Market-Entry Analysis")).toBeInTheDocument()
+    );
+    expect(window.location.pathname).toBe("/");
+  });
+
+  it("shows offline banner when browser goes offline and recovers online", async () => {
+    window.history.replaceState({}, "", "/");
+    const healthSpy = vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
+    vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
+    vi.spyOn(api, "listAnalyses").mockResolvedValue({
+      items: [],
+      next_cursor: null,
+      has_more: false,
+    });
+
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText("API connected")).toBeInTheDocument());
+
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    expect(screen.getByText(/You are offline\./i)).toBeInTheDocument();
+    expect(screen.getByText("Offline")).toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByText(/You are offline\./i)).not.toBeInTheDocument()
+    );
+    expect(healthSpy).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("API connected")).toBeInTheDocument();
+  });
+
+  it("opens lazy-loaded Usage view and renders observability metrics", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/");
+    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
+    vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
+    vi.spyOn(api, "listAnalyses").mockResolvedValue({
+      items: [],
+      next_cursor: null,
+      has_more: false,
+    });
+    const obsSpy = vi.spyOn(api, "getObservability").mockResolvedValueOnce({
+      total_analyses: 3,
+      completed_analyses: 3,
+      failed_analyses: 0,
+      total_llm_calls: 15,
+      total_prompt_tokens: 4000,
+      total_completion_tokens: 1000,
+      total_tokens: 5000,
+      total_estimated_cost_usd: 0.0456,
+      avg_duration_ms: 2100,
+      avg_llm_latency_ms: 520,
+      total_search_cache_hits: 7,
+    });
+
+    render(<App />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Usage" })).toBeInTheDocument()
+    );
+
+    await user.click(screen.getByRole("button", { name: "Usage" }));
+    await waitFor(() =>
+      expect(screen.getByText("Usage & Observability")).toBeInTheDocument()
+    );
+    expect(window.location.pathname).toBe("/usage");
+    expect(obsSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("$0.0456")).toBeInTheDocument();
+    expect(screen.getByText("5,000")).toBeInTheDocument();
+  });
 });

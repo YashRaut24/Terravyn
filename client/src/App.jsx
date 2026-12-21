@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 
 import {
   checkHealth,
@@ -11,12 +11,22 @@ import {
 import { AnalysisForm } from "./components/AnalysisForm";
 import { ApprovalPanel } from "./components/ApprovalPanel";
 import { AuthForm } from "./components/AuthForm";
-import { HistoryPage } from "./components/HistoryPage";
 import { LiveTraceView } from "./components/LiveTraceView";
+import { NotFoundPage } from "./components/NotFoundPage";
 import { ReportView } from "./components/ReportView";
 import { ScoreTable } from "./components/ScoreTable";
 import { WhatIfPricing } from "./components/WhatIfPricing";
 import { getErrorMessage } from "./utils/errors";
+
+const HistoryPage = lazy(() =>
+  import("./components/HistoryPage").then((mod) => ({ default: mod.HistoryPage }))
+);
+
+const ObservabilityPage = lazy(() =>
+  import("./components/ObservabilityPage").then((mod) => ({
+    default: mod.ObservabilityPage,
+  }))
+);
 
 function normalizePathname(pathname) {
   const raw = String(pathname || "/").trim();
@@ -26,8 +36,14 @@ function normalizePathname(pathname) {
 
 export function parseAppRoute(pathname) {
   const normalized = normalizePathname(pathname);
+  if (normalized === "/") {
+    return { page: "workspace", analysisId: null };
+  }
   if (normalized === "/history") {
     return { page: "history", analysisId: null };
+  }
+  if (normalized === "/usage" || normalized === "/observability") {
+    return { page: "usage", analysisId: null };
   }
   const match = normalized.match(/^\/analyses\/([^/]+)$/);
   if (match) {
@@ -37,10 +53,10 @@ export function parseAppRoute(pathname) {
         return { page: "workspace", analysisId: decoded };
       }
     } catch {
-      return { page: "workspace", analysisId: null };
+      return { page: "not_found", analysisId: null };
     }
   }
-  return { page: "workspace", analysisId: null };
+  return { page: "not_found", analysisId: null };
 }
 
 function buildAnalysisPath(analysisId) {
@@ -64,6 +80,9 @@ export function App() {
     parseAppRoute(typeof window !== "undefined" ? window.location.pathname : "/")
   );
   const [connection, setConnection] = useState("checking");
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
   const [user, setUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [sessionNotice, setSessionNotice] = useState(null);
@@ -72,6 +91,9 @@ export function App() {
   const [totalAnalysesCount, setTotalAnalysesCount] = useState(null);
   const [selectedId, setSelectedId] = useState(initialRoute.analysisId);
   const [page, setPage] = useState(initialRoute.page);
+  const [currentPath, setCurrentPath] = useState(() =>
+    typeof window !== "undefined" ? window.location.pathname : "/"
+  );
   const [initialLoading, setInitialLoading] = useState(false);
   const [initialError, setInitialError] = useState(null);
   const [loadingSelection, setLoadingSelection] = useState(false);
@@ -83,6 +105,7 @@ export function App() {
     setSelectionError(null);
     const route = parseAppRoute(window.location.pathname);
     setPage(route.page);
+    setCurrentPath(window.location.pathname);
 
     try {
       const pageData = await listAnalyses({ limit: 20 });
@@ -174,6 +197,36 @@ export function App() {
     void loadInitialState();
   }, [loadInitialState]);
 
+  useEffect(() => {
+    function handleOnline() {
+      setIsOnline(true);
+      if (user) {
+        void checkHealth()
+          .then(() => {
+            setConnection("connected");
+            setInitialError(null);
+          })
+          .catch(() => {
+            setConnection("disconnected");
+          });
+      } else {
+        void loadInitialState();
+      }
+    }
+
+    function handleOffline() {
+      setIsOnline(false);
+      setConnection("disconnected");
+    }
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [loadInitialState, user]);
+
   const handleAuthenticated = useCallback(
     async (authData) => {
       const route = parseAppRoute(window.location.pathname);
@@ -182,6 +235,7 @@ export function App() {
       setInitialError(null);
       setSelectionError(null);
       setConnection("connected");
+      setCurrentPath(window.location.pathname);
       setPage(route.page);
       await loadUserAnalyses();
     },
@@ -198,6 +252,7 @@ export function App() {
       setTotalAnalysesCount(null);
       setSelectedId(null);
       setPage("workspace");
+      setCurrentPath("/");
       navigateHistory("/", { replace: true });
       setInitialError(null);
       setSelectionError(null);
@@ -349,18 +404,29 @@ export function App() {
   );
 
   const openWorkspaceTab = useCallback(() => {
+    const nextPath = selectedId ? buildAnalysisPath(selectedId) : "/";
     setPage("workspace");
-    navigateHistory(selectedId ? buildAnalysisPath(selectedId) : "/");
+    setCurrentPath(nextPath);
+    navigateHistory(nextPath);
   }, [selectedId]);
 
   const openHistoryTab = useCallback(() => {
     setPage("history");
+    setCurrentPath("/history");
     navigateHistory("/history");
+  }, []);
+
+  const openUsageTab = useCallback(() => {
+    setPage("usage");
+    setCurrentPath("/usage");
+    navigateHistory("/usage");
   }, []);
 
   useEffect(() => {
     function handlePopState() {
-      const route = parseAppRoute(window.location.pathname);
+      const nextPath = window.location.pathname;
+      const route = parseAppRoute(nextPath);
+      setCurrentPath(nextPath);
       setPage(route.page);
       setSelectionError(null);
       if (route.page === "workspace" && route.analysisId) {
@@ -374,8 +440,9 @@ export function App() {
 
   const selectedAnalysis = analyses.find((item) => item.id === selectedId) ?? null;
 
-  const pillClass =
-    connection === "connected"
+  const pillClass = !isOnline
+    ? "status-pill status-pill--error"
+    : connection === "connected"
       ? "status-pill status-pill--ok"
       : connection === "disconnected"
         ? "status-pill status-pill--error"
@@ -408,6 +475,13 @@ export function App() {
               >
                 History ({totalAnalysesCount ?? analyses.length})
               </button>
+              <button
+                type="button"
+                className={`nav-tab ${page === "usage" ? "nav-tab--active" : ""}`}
+                onClick={openUsageTab}
+              >
+                Usage
+              </button>
             </nav>
           )}
 
@@ -428,14 +502,25 @@ export function App() {
           )}
 
           <span className={pillClass}>
-            {connection === "connected"
-              ? "API connected"
-              : connection === "disconnected"
-                ? "API offline"
-                : "Connecting..."}
+            {!isOnline
+              ? "Offline"
+              : connection === "connected"
+                ? "API connected"
+                : connection === "disconnected"
+                  ? "API offline"
+                  : "Connecting..."}
           </span>
         </div>
       </header>
+
+      {!isOnline && (
+        <div className="offline-banner" role="status" aria-live="polite">
+          <span>
+            You are offline. Live research updates and changes are paused until your
+            connection returns.
+          </span>
+        </div>
+      )}
 
       {initialError && (
         <div className="form-error error-banner" role="alert">
@@ -451,7 +536,13 @@ export function App() {
         </div>
       )}
 
-      {!user ? (
+      {page === "not_found" && !authChecking ? (
+        <NotFoundPage
+          pathname={currentPath}
+          authenticated={Boolean(user)}
+          onGoHome={openWorkspaceTab}
+        />
+      ) : !user ? (
         authChecking ? (
           <section className="card">
             <div className="state-banner state-banner--loading" role="status">
@@ -463,14 +554,38 @@ export function App() {
           <AuthForm onAuthenticated={handleAuthenticated} notice={sessionNotice} />
         )
       ) : page === "history" ? (
-        <HistoryPage
-          analyses={analyses}
-          selectedId={selectedId}
-          onAnalysesLoaded={handleAnalysesLoaded}
-          onSelectAnalysis={handleSelectFromHistory}
-          onAnalysisUpdated={handleAnalysisUpdate}
-          onAnalysisDeleted={handleAnalysisDeleted}
-        />
+        <Suspense
+          fallback={
+            <section className="card">
+              <div className="state-banner state-banner--loading" role="status">
+                <span className="spinner" aria-hidden="true" />
+                <span>Loading history view...</span>
+              </div>
+            </section>
+          }
+        >
+          <HistoryPage
+            analyses={analyses}
+            selectedId={selectedId}
+            onAnalysesLoaded={handleAnalysesLoaded}
+            onSelectAnalysis={handleSelectFromHistory}
+            onAnalysisUpdated={handleAnalysisUpdate}
+            onAnalysisDeleted={handleAnalysisDeleted}
+          />
+        </Suspense>
+      ) : page === "usage" ? (
+        <Suspense
+          fallback={
+            <section className="card">
+              <div className="state-banner state-banner--loading" role="status">
+                <span className="spinner" aria-hidden="true" />
+                <span>Loading usage view...</span>
+              </div>
+            </section>
+          }
+        >
+          <ObservabilityPage />
+        </Suspense>
       ) : (
         <>
           <AnalysisForm onCreated={handleCreated} />
