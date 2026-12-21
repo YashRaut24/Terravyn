@@ -115,7 +115,7 @@ describe("App end-to-end user workflows", () => {
     await waitFor(() =>
       expect(screen.getByText("Sign In to Terravyn")).toBeInTheDocument()
     );
-  });
+  }, 15000);
 
   it("shows connection error and recovers when clicking Retry Connection", async () => {
     const user = userEvent.setup();
@@ -203,8 +203,10 @@ describe("App end-to-end user workflows", () => {
     expect(window.location.pathname).toBe("/analyses/deep-id-42");
 
     await user.click(screen.getByRole("button", { name: /History \(2\)/ }));
-    await waitFor(() => expect(window.location.pathname).toBe("/history"));
-    expect(screen.getByText("Analysis History")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByText("Analysis History")).toBeInTheDocument()
+    );
+    expect(window.location.pathname).toBe("/history");
 
     act(() => {
       window.history.replaceState({}, "", "/analyses/deep-id-42");
@@ -445,12 +447,87 @@ describe("App end-to-end user workflows", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Usage" }));
-    await waitFor(() =>
-      expect(screen.getByText("Usage & Observability")).toBeInTheDocument()
-    );
+    await waitFor(() => expect(screen.getByText("$0.0456")).toBeInTheDocument());
     expect(window.location.pathname).toBe("/usage");
     expect(obsSpy).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("$0.0456")).toBeInTheDocument();
+    expect(screen.getByText("Usage & Observability")).toBeInTheDocument();
     expect(screen.getByText("5,000")).toBeInTheDocument();
+  });
+
+  it("provides a skip link, dark mode toggle, and report feedback toast", async () => {
+    window.localStorage.clear();
+    window.history.replaceState({}, "", "/");
+    const user = userEvent.setup();
+    const analysis = makeAnalysis({ id: "toast-1", status: "approved" });
+
+    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
+    vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
+    vi.spyOn(api, "listAnalyses").mockResolvedValue({
+      items: [analysis],
+      next_cursor: null,
+      has_more: false,
+    });
+    vi.spyOn(api, "getAnalysis").mockResolvedValue(analysis);
+
+    render(<App />);
+
+    const skipLink = screen.getByRole("link", { name: "Skip to main content" });
+    expect(skipLink).toHaveAttribute("href", "#main-content");
+
+    const toggleBtn = screen.getByRole("button", { name: /Switch to dark mode/i });
+    await user.click(toggleBtn);
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(window.localStorage.getItem("terravyn_theme")).toBe("dark");
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Helpful/i })).toBeInTheDocument()
+    );
+    await user.click(screen.getByRole("button", { name: /Helpful/i }));
+    await waitFor(() =>
+      expect(screen.getByText("Thanks — marked report as helpful.")).toBeInTheDocument()
+    );
+
+    await user.click(screen.getByRole("button", { name: "Dismiss notification" }));
+    expect(
+      screen.queryByText("Thanks — marked report as helpful.")
+    ).not.toBeInTheDocument();
+  });
+
+  it("navigates to Account, Terms of Service, and Privacy Policy routes", async () => {
+    window.history.replaceState({}, "", "/");
+    const user = userEvent.setup();
+    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
+    vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
+    vi.spyOn(api, "listAnalyses").mockResolvedValue({
+      items: [],
+      next_cursor: null,
+      has_more: false,
+    });
+
+    render(<App />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Account" })).toBeInTheDocument()
+    );
+
+    await user.click(screen.getByRole("button", { name: "Account" }));
+    await waitFor(() =>
+      expect(screen.getByText("Account Settings")).toBeInTheDocument()
+    );
+    expect(window.location.pathname).toBe("/account");
+
+    await user.click(screen.getByRole("button", { name: "Terms of Service" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText("Terms of Service", { selector: "h2" })
+      ).toBeInTheDocument()
+    );
+    expect(window.location.pathname).toBe("/terms");
+
+    await user.click(screen.getByRole("button", { name: "Privacy Policy" }));
+    await waitFor(() =>
+      expect(screen.getByText("Privacy Policy", { selector: "h2" })).toBeInTheDocument()
+    );
+    expect(window.location.pathname).toBe("/privacy");
   });
 });

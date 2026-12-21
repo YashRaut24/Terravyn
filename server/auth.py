@@ -8,7 +8,17 @@ from datetime import UTC, datetime, timedelta
 from fastapi import Depends, HTTPException, Request, Response, status
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
-from server.db import SESSIONS_COLLECTION, USERS_COLLECTION, get_database
+from server.db import (
+    ANALYSES_COLLECTION,
+    ANALYSIS_EVENT_COUNTERS_COLLECTION,
+    ANALYSIS_EVENTS_COLLECTION,
+    ANALYSIS_JOBS_COLLECTION,
+    AUTH_TOKENS_COLLECTION,
+    SESSIONS_COLLECTION,
+    TRACES_COLLECTION,
+    USERS_COLLECTION,
+    get_database,
+)
 from server.schemas import RegisterRequest, UserPublic, UserRecord
 
 PBKDF2_ITERATIONS = 600_000
@@ -81,6 +91,8 @@ def _to_public_user(user: UserRecord) -> UserPublic:
         id=user.id,
         name=user.name,
         email=user.email,
+        email_verified=user.email_verified,
+        email_verified_at=user.email_verified_at,
         created_at=user.created_at,
     )
 
@@ -184,6 +196,154 @@ def revoke_session(db: Database, raw_token: str) -> bool:
         return False
     result = db[SESSIONS_COLLECTION].delete_one({"token_hash": hash_session_token(stripped)})
     return bool(getattr(result, "deleted_count", 0) > 0)
+
+
+def revoke_all_user_sessions(db: Database, user_id: str) -> int:
+    """Revoke every active session owned by a user."""
+    result = db[SESSIONS_COLLECTION].delete_many({"user_id": user_id})
+    return int(getattr(result, "deleted_count", 0) or 0)
+
+
+def create_action_token(
+    db: Database,
+    *,
+    user_id: str,
+    purpose: str,
+    ttl_hours: int = 24,
+) -> str:
+    """Create a single-use hashed token for email verification or password reset."""
+    db[AUTH_TOKENS_COLLECTION].delete_many({"user_id": user_id, "purpose": purpose})
+    raw_token = secrets.token_urlsafe(32)
+    now = datetime.now(UTC)
+    db[AUTH_TOKENS_COLLECTION].insert_one(
+        {
+            "token_hash": hash_session_token(raw_token),
+            "user_id": user_id,
+            "purpose": purpose,
+            "created_at": now,
+            "expires_at": now + timedelta(hours=max(1, ttl_hours)),
+        }
+    )
+    return raw_token
+
+
+def consume_action_token(
+    db: Database,
+    *,
+    raw_token: str,
+    purpose: str,
+) -> str | None:
+    """Atomically consume a valid single-use action token and return its user_id."""
+    stripped = raw_token.strip()
+    if not stripped:
+        return None
+    doc = db[AUTH_TOKENS_COLLECTION].find_one_and_delete(
+        {
+            "token_hash": hash_session_token(stripped),
+            "purpose": purpose,
+        }
+    )
+    if doc is None:
+        return None
+    expires_at = _parse_expiry(doc.get("expires_at"))
+    if expires_at is None or expires_at <= datetime.now(UTC):
+        return None
+    user_id = doc.get("user_id")
+    return str(user_id) if user_id else None
+
+
+def find_user_by_email(db: Database, email: str) -> UserPublic | None:
+    """Look up a public user record by normalized email address."""
+    doc = db[USERS_COLLECTION].find_one({"email": email.strip().lower()})
+    if doc is None:
+        return None
+    return _to_public_user(_deserialize_user(doc))
+
+
+def verify_user_email(db: Database, raw_token: str) -> UserPublic | None:
+    """Consume an email verification token and mark the account as verified."""
+    user_id = consume_action_token(db, raw_token=raw_token, purpose="email_verification")
+    if user_id is None:
+        return None
+    now = datetime.now(UTC)
+    db[USERS_COLLECTION].update_one(
+        {"id": user_id},
+        {"$set": {"email_verified": True, "email_verified_at": now}},
+    )
+    updated = db[USERS_COLLECTION].find_one({"id": user_id})
+    if updated is None:
+        return None
+    return _to_public_user(_deserialize_user(updated))
+
+
+def reset_user_password(db: Database, raw_token: str, new_password: str) -> bool:
+    """Consume a password reset token, update hash, and revoke all user sessions."""
+    user_id = consume_action_token(db, raw_token=raw_token, purpose="password_reset")
+    if user_id is None:
+        return False
+    user_doc = db[USERS_COLLECTION].find_one({"id": user_id})
+    if user_doc is None:
+        return False
+    db[USERS_COLLECTION].update_one(
+        {"id": user_id},
+        {"$set": {"password_hash": hash_password(new_password)}},
+    )
+    revoke_all_user_sessions(db, user_id)
+    return True
+
+
+def export_user_data(db: Database, user_id: str) -> dict[str, object]:
+    """Export all personal and research data owned by a user (GDPR portability)."""
+    user_doc = db[USERS_COLLECTION].find_one({"id": user_id})
+    if user_doc is None:
+        raise LookupError("User account not found.")
+    public_user = _to_public_user(_deserialize_user(user_doc))
+
+    analyses = [
+        {key: val for key, val in doc.items() if key != "_id"}
+        for doc in db[ANALYSES_COLLECTION].find({"owner_id": user_id})
+    ]
+    analysis_ids = [str(doc["id"]) for doc in analyses if doc.get("id")]
+    traces = (
+        [
+            {key: val for key, val in doc.items() if key != "_id"}
+            for doc in db[TRACES_COLLECTION].find({"analysis_id": {"$in": analysis_ids}})
+        ]
+        if analysis_ids
+        else []
+    )
+    return {
+        "exported_at": datetime.now(UTC).isoformat(),
+        "user": public_user.model_dump(mode="json"),
+        "analyses": analyses,
+        "traces": traces,
+    }
+
+
+def delete_user_account(db: Database, user_id: str, password: str) -> bool:
+    """Verify password and cascade-delete all data belonging to a user (GDPR erasure)."""
+    user_doc = db[USERS_COLLECTION].find_one({"id": user_id})
+    if user_doc is None:
+        return False
+    record = _deserialize_user(user_doc)
+    if not verify_password(password, record.password_hash):
+        return False
+
+    analysis_ids = [
+        str(doc["id"])
+        for doc in db[ANALYSES_COLLECTION].find({"owner_id": user_id})
+        if doc.get("id")
+    ]
+    if analysis_ids:
+        db[TRACES_COLLECTION].delete_many({"analysis_id": {"$in": analysis_ids}})
+        db[ANALYSIS_JOBS_COLLECTION].delete_many({"analysis_id": {"$in": analysis_ids}})
+        db[ANALYSIS_EVENTS_COLLECTION].delete_many({"analysis_id": {"$in": analysis_ids}})
+        db[ANALYSIS_EVENT_COUNTERS_COLLECTION].delete_many({"analysis_id": {"$in": analysis_ids}})
+    db[ANALYSES_COLLECTION].delete_many({"owner_id": user_id})
+    db[SESSIONS_COLLECTION].delete_many({"user_id": user_id})
+    db[AUTH_TOKENS_COLLECTION].delete_many({"user_id": user_id})
+    db[USERS_COLLECTION].delete_one({"id": user_id})
+    return True
 
 
 def should_use_secure_cookie(request: Request) -> bool:

@@ -332,11 +332,64 @@ class UserPublic(Schema):
     id: str = Field(default_factory=lambda: str(uuid4()))
     name: str
     email: str
+    email_verified: bool = False
+    email_verified_at: datetime | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class UserRecord(UserPublic):
     password_hash: str
+
+
+class ActionStatusResponse(Schema):
+    status: str
+    message: str
+    dev_token: str | None = None
+
+
+class ConfirmTokenRequest(Schema):
+    token: str = Field(min_length=16, max_length=256)
+
+    @field_validator("token")
+    @classmethod
+    def _strip_token(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("token must not be blank")
+        return cleaned
+
+
+class ForgotPasswordRequest(Schema):
+    email: str = Field(min_length=3, max_length=254)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, value: str) -> str:
+        return _normalize_email(value)
+
+
+class ResetPasswordRequest(Schema):
+    token: str = Field(min_length=16, max_length=256)
+    new_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("token")
+    @classmethod
+    def _strip_token(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("token must not be blank")
+        return cleaned
+
+
+class DeleteAccountRequest(Schema):
+    password: str = Field(min_length=1, max_length=128)
+
+
+class UserDataExportResponse(Schema):
+    exported_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    user: UserPublic
+    analyses: list[dict[str, object]] = Field(default_factory=list)
+    traces: list[dict[str, object]] = Field(default_factory=list)
 
 
 def _normalize_email(value: str) -> str:

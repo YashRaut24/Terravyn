@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 
 import {
   checkHealth,
@@ -15,8 +15,22 @@ import { LiveTraceView } from "./components/LiveTraceView";
 import { NotFoundPage } from "./components/NotFoundPage";
 import { ReportView } from "./components/ReportView";
 import { ScoreTable } from "./components/ScoreTable";
+import { ToastContainer } from "./components/ToastContainer";
 import { WhatIfPricing } from "./components/WhatIfPricing";
 import { getErrorMessage } from "./utils/errors";
+
+const THEME_STORAGE_KEY = "terravyn_theme";
+
+function getInitialTheme() {
+  if (typeof window === "undefined") return "light";
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // Ignore storage access errors.
+  }
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
 
 const HistoryPage = lazy(() =>
   import("./components/HistoryPage").then((mod) => ({ default: mod.HistoryPage }))
@@ -25,6 +39,18 @@ const HistoryPage = lazy(() =>
 const ObservabilityPage = lazy(() =>
   import("./components/ObservabilityPage").then((mod) => ({
     default: mod.ObservabilityPage,
+  }))
+);
+
+const AccountPage = lazy(() =>
+  import("./components/AccountPage").then((mod) => ({
+    default: mod.AccountPage,
+  }))
+);
+
+const LegalPage = lazy(() =>
+  import("./components/LegalPage").then((mod) => ({
+    default: mod.LegalPage,
   }))
 );
 
@@ -44,6 +70,15 @@ export function parseAppRoute(pathname) {
   }
   if (normalized === "/usage" || normalized === "/observability") {
     return { page: "usage", analysisId: null };
+  }
+  if (normalized === "/account" || normalized === "/verify-email") {
+    return { page: "account", analysisId: null };
+  }
+  if (normalized === "/terms") {
+    return { page: "terms", analysisId: null };
+  }
+  if (normalized === "/privacy") {
+    return { page: "privacy", analysisId: null };
   }
   const match = normalized.match(/^\/analyses\/([^/]+)$/);
   if (match) {
@@ -80,6 +115,10 @@ export function App() {
     parseAppRoute(typeof window !== "undefined" ? window.location.pathname : "/")
   );
   const [connection, setConnection] = useState("checking");
+  const [theme, setTheme] = useState(getInitialTheme);
+  const [toasts, setToasts] = useState([]);
+  const toastSeqRef = useRef(0);
+  const toastTimersRef = useRef(new Map());
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== "undefined" ? navigator.onLine : true
   );
@@ -403,6 +442,64 @@ export function App() {
     [handleAnalysisUpdate]
   );
 
+  const dismissToast = useCallback((id) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) {
+      window.clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (message, variant = "info") => {
+      toastSeqRef.current += 1;
+      const id = toastSeqRef.current;
+      setToasts((prev) => [...prev.slice(-3), { id, message, variant }]);
+      const timer = window.setTimeout(() => {
+        dismissToast(id);
+      }, 4000);
+      toastTimersRef.current.set(id, timer);
+    },
+    [dismissToast]
+  );
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.dataset.theme = theme;
+    }
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage access errors.
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        window.clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  }, []);
+
+  const handleReportFeedback = useCallback(
+    (vote) => {
+      if (vote === "up") {
+        pushToast("Thanks — marked report as helpful.", "success");
+      } else if (vote === "down") {
+        pushToast("Feedback saved — we'll use it to improve future runs.", "info");
+      }
+    },
+    [pushToast]
+  );
+
   const openWorkspaceTab = useCallback(() => {
     const nextPath = selectedId ? buildAnalysisPath(selectedId) : "/";
     setPage("workspace");
@@ -421,6 +518,31 @@ export function App() {
     setCurrentPath("/usage");
     navigateHistory("/usage");
   }, []);
+
+  const openAccountTab = useCallback(() => {
+    setPage("account");
+    setCurrentPath("/account");
+    navigateHistory("/account");
+  }, []);
+
+  const openLegalPage = useCallback((doc) => {
+    const nextPath = doc === "privacy" ? "/privacy" : "/terms";
+    setPage(doc === "privacy" ? "privacy" : "terms");
+    setCurrentPath(nextPath);
+    navigateHistory(nextPath);
+  }, []);
+
+  const handleAccountDeleted = useCallback(() => {
+    setUser(null);
+    setAnalyses([]);
+    setTotalAnalysesCount(null);
+    setSelectedId(null);
+    setPage("workspace");
+    setCurrentPath("/");
+    navigateHistory("/", { replace: true });
+    setSessionNotice("Your account and associated data have been permanently deleted.");
+    pushToast("Account permanently deleted.", "info");
+  }, [pushToast]);
 
   useEffect(() => {
     function handlePopState() {
@@ -449,7 +571,10 @@ export function App() {
         : "status-pill";
 
   return (
-    <main className="app-shell">
+    <div className="app-shell">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
       <header className="app-header">
         <div>
           <h1 className="app-title">Terravyn</h1>
@@ -482,6 +607,13 @@ export function App() {
               >
                 Usage
               </button>
+              <button
+                type="button"
+                className={`nav-tab ${page === "account" ? "nav-tab--active" : ""}`}
+                onClick={openAccountTab}
+              >
+                Account
+              </button>
             </nav>
           )}
 
@@ -501,6 +633,18 @@ export function App() {
             </div>
           )}
 
+          <button
+            type="button"
+            className="theme-toggle"
+            onClick={toggleTheme}
+            aria-pressed={theme === "dark"}
+            aria-label={
+              theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+            }
+          >
+            {theme === "dark" ? "☀ Light" : "🌙 Dark"}
+          </button>
+
           <span className={pillClass}>
             {!isOnline
               ? "Offline"
@@ -513,180 +657,244 @@ export function App() {
         </div>
       </header>
 
-      {!isOnline && (
-        <div className="offline-banner" role="status" aria-live="polite">
-          <span>
-            You are offline. Live research updates and changes are paused until your
-            connection returns.
-          </span>
-        </div>
-      )}
+      <main id="main-content" tabIndex={-1}>
+        {!isOnline && (
+          <div className="offline-banner" role="status" aria-live="polite">
+            <span>
+              You are offline. Live research updates and changes are paused until your
+              connection returns.
+            </span>
+          </div>
+        )}
 
-      {initialError && (
-        <div className="form-error error-banner" role="alert">
-          <span>{initialError}</span>
-          <button
-            type="button"
-            className="btn-secondary btn-sm"
-            onClick={() => void loadInitialState()}
-            disabled={authChecking || initialLoading}
+        {initialError && (
+          <div className="form-error error-banner" role="alert">
+            <span>{initialError}</span>
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => void loadInitialState()}
+              disabled={authChecking || initialLoading}
+            >
+              {authChecking || initialLoading ? "Retrying..." : "Retry Connection"}
+            </button>
+          </div>
+        )}
+
+        {page === "terms" || page === "privacy" ? (
+          <Suspense
+            fallback={
+              <section className="card">
+                <div className="state-banner state-banner--loading" role="status">
+                  <span className="spinner" aria-hidden="true" />
+                  <span>Loading legal notice...</span>
+                </div>
+              </section>
+            }
           >
-            {authChecking || initialLoading ? "Retrying..." : "Retry Connection"}
-          </button>
-        </div>
-      )}
-
-      {page === "not_found" && !authChecking ? (
-        <NotFoundPage
-          pathname={currentPath}
-          authenticated={Boolean(user)}
-          onGoHome={openWorkspaceTab}
-        />
-      ) : !user ? (
-        authChecking ? (
-          <section className="card">
-            <div className="state-banner state-banner--loading" role="status">
-              <span className="spinner" aria-hidden="true" />
-              <span>Checking authentication session...</span>
-            </div>
-          </section>
-        ) : (
-          <AuthForm onAuthenticated={handleAuthenticated} notice={sessionNotice} />
-        )
-      ) : page === "history" ? (
-        <Suspense
-          fallback={
-            <section className="card">
-              <div className="state-banner state-banner--loading" role="status">
-                <span className="spinner" aria-hidden="true" />
-                <span>Loading history view...</span>
-              </div>
-            </section>
-          }
-        >
-          <HistoryPage
-            analyses={analyses}
-            selectedId={selectedId}
-            onAnalysesLoaded={handleAnalysesLoaded}
-            onSelectAnalysis={handleSelectFromHistory}
-            onAnalysisUpdated={handleAnalysisUpdate}
-            onAnalysisDeleted={handleAnalysisDeleted}
+            <LegalPage doc={page} onBack={openWorkspaceTab} />
+          </Suspense>
+        ) : page === "not_found" && !authChecking ? (
+          <NotFoundPage
+            pathname={currentPath}
+            authenticated={Boolean(user)}
+            onGoHome={openWorkspaceTab}
           />
-        </Suspense>
-      ) : page === "usage" ? (
-        <Suspense
-          fallback={
+        ) : !user ? (
+          authChecking ? (
             <section className="card">
               <div className="state-banner state-banner--loading" role="status">
                 <span className="spinner" aria-hidden="true" />
-                <span>Loading usage view...</span>
-              </div>
-            </section>
-          }
-        >
-          <ObservabilityPage />
-        </Suspense>
-      ) : (
-        <>
-          <AnalysisForm onCreated={handleCreated} />
-
-          {selectionError && (
-            <div className="form-error error-banner" role="alert">
-              <span>{selectionError}</span>
-            </div>
-          )}
-
-          {loadingSelection && (
-            <div className="card state-banner state-banner--loading" role="status">
-              <span className="spinner" aria-hidden="true" />
-              <span>Loading analysis details...</span>
-            </div>
-          )}
-
-          {selectedAnalysis ? (
-            <>
-              <ApprovalPanel
-                analysis={selectedAnalysis}
-                onApproved={handleAnalysisUpdate}
-                onDeleted={handleAnalysisDeleted}
-              />
-              <ScoreTable analysis={selectedAnalysis} />
-              <WhatIfPricing
-                analysis={selectedAnalysis}
-                onAnalysisSaved={handleAnalysisUpdate}
-              />
-              <ReportView analysis={selectedAnalysis} />
-              <LiveTraceView
-                analysis={selectedAnalysis}
-                onAnalysisUpdate={handleAnalysisUpdate}
-                onTraceEvent={handleTraceEvent}
-              />
-            </>
-          ) : initialLoading ? (
-            <section className="card">
-              <div className="state-banner state-banner--loading" role="status">
-                <span className="spinner" aria-hidden="true" />
-                <span>Connecting and loading saved analyses...</span>
+                <span>Checking authentication session...</span>
               </div>
             </section>
           ) : (
-            !initialError && (
+            <AuthForm
+              onAuthenticated={handleAuthenticated}
+              notice={sessionNotice}
+              onOpenLegal={openLegalPage}
+            />
+          )
+        ) : page === "account" ? (
+          <Suspense
+            fallback={
               <section className="card">
-                <p className="empty-state">
-                  No analyses yet. Fill out the form above to launch your first
-                  market-entry research run.
-                </p>
+                <div className="state-banner state-banner--loading" role="status">
+                  <span className="spinner" aria-hidden="true" />
+                  <span>Loading account settings...</span>
+                </div>
               </section>
-            )
-          )}
+            }
+          >
+            <AccountPage
+              user={user}
+              onUserUpdated={setUser}
+              onAccountDeleted={handleAccountDeleted}
+              onNotify={pushToast}
+            />
+          </Suspense>
+        ) : page === "history" ? (
+          <Suspense
+            fallback={
+              <section className="card">
+                <div className="state-banner state-banner--loading" role="status">
+                  <span className="spinner" aria-hidden="true" />
+                  <span>Loading history view...</span>
+                </div>
+              </section>
+            }
+          >
+            <HistoryPage
+              analyses={analyses}
+              selectedId={selectedId}
+              onAnalysesLoaded={handleAnalysesLoaded}
+              onSelectAnalysis={handleSelectFromHistory}
+              onAnalysisUpdated={handleAnalysisUpdate}
+              onAnalysisDeleted={handleAnalysisDeleted}
+            />
+          </Suspense>
+        ) : page === "usage" ? (
+          <Suspense
+            fallback={
+              <section className="card">
+                <div className="state-banner state-banner--loading" role="status">
+                  <span className="spinner" aria-hidden="true" />
+                  <span>Loading usage view...</span>
+                </div>
+              </section>
+            }
+          >
+            <ObservabilityPage />
+          </Suspense>
+        ) : (
+          <>
+            <AnalysisForm onCreated={handleCreated} />
 
-          <section className="card">
-            <div className="recent-header">
-              <h2>Recent Analyses</h2>
-              <button type="button" className="btn-secondary" onClick={openHistoryTab}>
-                View All History
-              </button>
-            </div>
-            {initialLoading ? (
-              <div className="state-banner state-banner--loading" role="status">
-                <span className="spinner" aria-hidden="true" />
-                <span>Loading recent analyses...</span>
+            {selectionError && (
+              <div className="form-error error-banner" role="alert">
+                <span>{selectionError}</span>
               </div>
-            ) : analyses.length === 0 ? (
-              <p className="empty-state">No analyses recorded yet.</p>
-            ) : (
-              <ul className="analysis-list">
-                {analyses.slice(0, 5).map((item) => (
-                  <li
-                    key={item.id}
-                    className={`analysis-list-item ${
-                      item.id === selectedId ? "analysis-list-item--active" : ""
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      className="analysis-list-button"
-                      onClick={() => void handleSelectAnalysis(item.id)}
-                    >
-                      <div>
-                        <strong>{item.product}</strong>
-                        <span className="analysis-meta">
-                          {item.price_band} · {item.target_customer} ·{" "}
-                          {item.regions.join(", ")}
-                        </span>
-                      </div>
-                      <span className={`badge badge--${item.status}`}>
-                        {item.status}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
             )}
-          </section>
-        </>
-      )}
-    </main>
+
+            {loadingSelection && (
+              <div className="card state-banner state-banner--loading" role="status">
+                <span className="spinner" aria-hidden="true" />
+                <span>Loading analysis details...</span>
+              </div>
+            )}
+
+            {selectedAnalysis ? (
+              <>
+                <ApprovalPanel
+                  analysis={selectedAnalysis}
+                  onApproved={handleAnalysisUpdate}
+                  onDeleted={handleAnalysisDeleted}
+                />
+                <ScoreTable analysis={selectedAnalysis} />
+                <WhatIfPricing
+                  analysis={selectedAnalysis}
+                  onAnalysisSaved={handleAnalysisUpdate}
+                />
+                <ReportView
+                  analysis={selectedAnalysis}
+                  onFeedback={handleReportFeedback}
+                />
+                <LiveTraceView
+                  analysis={selectedAnalysis}
+                  onAnalysisUpdate={handleAnalysisUpdate}
+                  onTraceEvent={handleTraceEvent}
+                />
+              </>
+            ) : initialLoading ? (
+              <section className="card">
+                <div className="state-banner state-banner--loading" role="status">
+                  <span className="spinner" aria-hidden="true" />
+                  <span>Connecting and loading saved analyses...</span>
+                </div>
+              </section>
+            ) : (
+              !initialError && (
+                <section className="card">
+                  <p className="empty-state">
+                    No analyses yet. Fill out the form above to launch your first
+                    market-entry research run.
+                  </p>
+                </section>
+              )
+            )}
+
+            <section className="card">
+              <div className="recent-header">
+                <h2>Recent Analyses</h2>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={openHistoryTab}
+                >
+                  View All History
+                </button>
+              </div>
+              {initialLoading ? (
+                <div className="state-banner state-banner--loading" role="status">
+                  <span className="spinner" aria-hidden="true" />
+                  <span>Loading recent analyses...</span>
+                </div>
+              ) : analyses.length === 0 ? (
+                <p className="empty-state">No analyses recorded yet.</p>
+              ) : (
+                <ul className="analysis-list">
+                  {analyses.slice(0, 5).map((item) => (
+                    <li
+                      key={item.id}
+                      className={`analysis-list-item ${
+                        item.id === selectedId ? "analysis-list-item--active" : ""
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        className="analysis-list-button"
+                        onClick={() => void handleSelectAnalysis(item.id)}
+                      >
+                        <div>
+                          <strong>{item.product}</strong>
+                          <span className="analysis-meta">
+                            {item.price_band} · {item.target_customer} ·{" "}
+                            {item.regions.join(", ")}
+                          </span>
+                        </div>
+                        <span className={`badge badge--${item.status}`}>
+                          {item.status}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </>
+        )}
+      </main>
+      <footer className="app-footer">
+        <span className="muted-text">© {new Date().getFullYear()} Terravyn</span>
+        <div className="footer-links">
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => openLegalPage("terms")}
+          >
+            Terms of Service
+          </button>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => openLegalPage("privacy")}
+          >
+            Privacy Policy
+          </button>
+        </div>
+      </footer>
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+    </div>
   );
 }
 

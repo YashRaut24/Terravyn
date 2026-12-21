@@ -114,4 +114,38 @@ describe("ReportView", () => {
       expect(link).toHaveAttribute("target", "_blank");
     }
   });
+
+  it("toggles and persists thumbs up/down report feedback", async () => {
+    window.localStorage.clear();
+    const user = userEvent.setup();
+    const onFeedback = vi.fn();
+    const analysis = makeAnalysis({ id: "fb-1" });
+
+    const { unmount } = render(
+      <ReportView analysis={analysis} onFeedback={onFeedback} />
+    );
+
+    const upBtn = screen.getByRole("button", { name: /Helpful/i });
+    const downBtn = screen.getByRole("button", { name: /Needs work/i });
+    expect(upBtn).toHaveAttribute("aria-pressed", "false");
+    expect(downBtn).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(upBtn);
+    expect(upBtn).toHaveAttribute("aria-pressed", "true");
+    expect(onFeedback).toHaveBeenCalledWith("up", "fb-1");
+
+    unmount();
+    render(<ReportView analysis={analysis} onFeedback={onFeedback} />);
+    expect(screen.getByRole("button", { name: /Helpful/i })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    await user.click(screen.getByRole("button", { name: /Helpful/i }));
+    expect(screen.getByRole("button", { name: /Helpful/i })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
+    expect(onFeedback).toHaveBeenLastCalledWith(null, "fb-1");
+  });
 });

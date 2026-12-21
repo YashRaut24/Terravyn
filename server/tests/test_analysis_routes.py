@@ -189,6 +189,13 @@ class FakeCollection:
                     return SimpleNamespace(deleted_count=1)
         return SimpleNamespace(deleted_count=0)
 
+    def find_one_and_delete(self, filter_query: dict[str, object]) -> dict[str, object] | None:
+        with self._lock:
+            for index, doc in enumerate(self._docs):
+                if self._matches(doc, filter_query):
+                    return deepcopy(self._docs.pop(index))
+        return None
+
     def delete_many(self, filter_query: dict[str, object]) -> SimpleNamespace:
         with self._lock:
             kept = [doc for doc in self._docs if not self._matches(doc, filter_query)]

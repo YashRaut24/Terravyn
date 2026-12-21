@@ -1,4 +1,35 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+const FEEDBACK_STORAGE_KEY = "terravyn_report_feedback";
+
+function readStoredFeedback(analysisId) {
+  if (!analysisId || typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(FEEDBACK_STORAGE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw);
+    const val = map?.[analysisId];
+    return val === "up" || val === "down" ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredFeedback(analysisId, value) {
+  if (!analysisId || typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(FEEDBACK_STORAGE_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    if (value) {
+      map[analysisId] = value;
+    } else {
+      delete map[analysisId];
+    }
+    window.localStorage.setItem(FEEDBACK_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota/privacy mode failures.
+  }
+}
 
 function buildFindingsMap(analysis) {
   const map = new Map();
@@ -84,10 +115,24 @@ function ClaimItem({ claim, finding }) {
   );
 }
 
-export function ReportView({ analysis }) {
+export function ReportView({ analysis, onFeedback = null }) {
   const [viewMode, setViewMode] = useState("structured");
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(null);
+  const [feedback, setFeedback] = useState(() => readStoredFeedback(analysis?.id));
+
+  useEffect(() => {
+    setFeedback(readStoredFeedback(analysis?.id));
+  }, [analysis?.id]);
+
+  function handleFeedback(vote) {
+    const next = feedback === vote ? null : vote;
+    setFeedback(next);
+    writeStoredFeedback(analysis?.id, next);
+    if (typeof onFeedback === "function") {
+      onFeedback(next, analysis?.id);
+    }
+  }
 
   const findingsById = useMemo(() => buildFindingsMap(analysis), [analysis]);
   const report = analysis.report;
@@ -337,6 +382,28 @@ export function ReportView({ analysis }) {
           )}
         </div>
       )}
+
+      <div className="report-feedback" role="group" aria-label="Report feedback">
+        <span className="report-feedback-label">Was this report helpful?</span>
+        <div className="report-feedback-actions">
+          <button
+            type="button"
+            className={`feedback-btn ${feedback === "up" ? "feedback-btn--active" : ""}`}
+            aria-pressed={feedback === "up"}
+            onClick={() => handleFeedback("up")}
+          >
+            👍 Helpful
+          </button>
+          <button
+            type="button"
+            className={`feedback-btn ${feedback === "down" ? "feedback-btn--active" : ""}`}
+            aria-pressed={feedback === "down"}
+            onClick={() => handleFeedback("down")}
+          >
+            👎 Needs work
+          </button>
+        </div>
+      </div>
     </section>
   );
 }

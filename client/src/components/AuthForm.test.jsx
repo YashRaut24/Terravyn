@@ -81,4 +81,66 @@ describe("AuthForm", () => {
     });
     expect(onAuthenticated).toHaveBeenCalledWith(authPayload);
   });
+
+  it("supports keyboard arrow/Home/End navigation and aria-controls on auth tabs", async () => {
+    const user = userEvent.setup();
+    render(<AuthForm onAuthenticated={vi.fn()} />);
+
+    const loginTab = screen.getByRole("tab", { name: "Sign In" });
+    const registerTab = screen.getByRole("tab", { name: "Create Account" });
+    const panel = screen.getByRole("tabpanel");
+
+    expect(loginTab).toHaveAttribute("aria-controls", panel.id);
+    expect(registerTab).toHaveAttribute("aria-controls", panel.id);
+    expect(panel).toHaveAttribute("aria-labelledby", loginTab.id);
+
+    loginTab.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(registerTab).toHaveAttribute("aria-selected", "true");
+    expect(registerTab).toHaveFocus();
+    expect(panel).toHaveAttribute("aria-labelledby", registerTab.id);
+
+    await user.keyboard("{ArrowLeft}");
+    expect(loginTab).toHaveAttribute("aria-selected", "true");
+    expect(loginTab).toHaveFocus();
+
+    await user.keyboard("{End}");
+    expect(registerTab).toHaveAttribute("aria-selected", "true");
+    expect(registerTab).toHaveFocus();
+
+    await user.keyboard("{Home}");
+    expect(loginTab).toHaveAttribute("aria-selected", "true");
+    expect(loginTab).toHaveFocus();
+  });
+
+  it("supports forgot-password request and reset confirmation flow", async () => {
+    const user = userEvent.setup();
+    const requestSpy = vi.spyOn(api, "requestPasswordReset").mockResolvedValueOnce({
+      status: "reset_requested",
+      message: "If an account matches, instructions have been sent.",
+      dev_token: "reset-tok-1234567890",
+    });
+    const confirmSpy = vi.spyOn(api, "confirmPasswordReset").mockResolvedValueOnce({
+      status: "password_reset",
+      message: "Your password has been updated.",
+    });
+
+    render(<AuthForm onAuthenticated={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "Forgot password?" }));
+    await user.type(screen.getByLabelText("Account Email"), "alex@terravyn.test");
+    await user.click(screen.getByRole("button", { name: "Send Reset Link" }));
+
+    expect(requestSpy).toHaveBeenCalledWith("alex@terravyn.test");
+    expect(screen.getByLabelText("Reset Token")).toHaveValue("reset-tok-1234567890");
+
+    await user.type(screen.getByLabelText("New Password"), "BrandNewPass123!");
+    await user.click(screen.getByRole("button", { name: "Update Password" }));
+
+    expect(confirmSpy).toHaveBeenCalledWith({
+      token: "reset-tok-1234567890",
+      newPassword: "BrandNewPass123!",
+    });
+    expect(screen.getByText("Your password has been updated.")).toBeInTheDocument();
+  });
 });

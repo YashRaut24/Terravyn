@@ -57,6 +57,39 @@ export async function logoutUser() {
   await apiClient.post("/api/auth/logout");
 }
 
+export async function requestEmailVerification() {
+  const { data } = await apiClient.post("/api/auth/request-email-verification");
+  return data;
+}
+
+export async function verifyEmailToken(token) {
+  const { data } = await apiClient.post("/api/auth/verify-email", { token });
+  return data;
+}
+
+export async function requestPasswordReset(email) {
+  const { data } = await apiClient.post("/api/auth/forgot-password", { email });
+  return data;
+}
+
+export async function confirmPasswordReset({ token, newPassword }) {
+  const { data } = await apiClient.post("/api/auth/reset-password", {
+    token,
+    new_password: newPassword,
+  });
+  return data;
+}
+
+export async function exportUserData() {
+  const { data } = await apiClient.get("/api/auth/export");
+  return data;
+}
+
+export async function deleteUserAccount(password) {
+  const { data } = await apiClient.post("/api/auth/delete-account", { password });
+  return data;
+}
+
 export async function createAnalysis(payload) {
   const { data } = await apiClient.post("/api/analyses", payload);
   return data;

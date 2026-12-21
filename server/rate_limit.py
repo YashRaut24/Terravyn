@@ -376,6 +376,44 @@ def enforce_register_rate_limit(
     )
 
 
+def enforce_password_reset_rate_limit(
+    request: Request,
+    email: str,
+    limiter: RateLimiter,
+) -> None:
+    """Enforce per-IP and per-email limits on password reset requests."""
+    _enforce_auth_rate_limit(
+        scope="auth_password_reset",
+        label="password reset",
+        request=request,
+        email=email,
+        limiter=limiter,
+        ip_env="RATE_LIMIT_RESET_IP",
+        default_ip_limit=10,
+        email_env="RATE_LIMIT_RESET_EMAIL",
+        default_email_limit=5,
+    )
+
+
+def enforce_email_verify_rate_limit(
+    request: Request,
+    user_id: str,
+    limiter: RateLimiter,
+) -> None:
+    """Enforce per-IP and per-user limits on email verification requests."""
+    _enforce_auth_rate_limit(
+        scope="auth_email_verify",
+        label="email verification",
+        request=request,
+        email=user_id,
+        limiter=limiter,
+        ip_env="RATE_LIMIT_VERIFY_IP",
+        default_ip_limit=10,
+        email_env="RATE_LIMIT_VERIFY_USER",
+        default_email_limit=5,
+    )
+
+
 def enforce_what_if_rate_limit(
     request: Request,
     current_user: UserPublic = Depends(get_current_user),
