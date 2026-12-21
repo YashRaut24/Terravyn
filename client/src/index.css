@@ -1877,6 +1877,168 @@ body {
   font-size: 0.92rem;
 }
 
+.landing-page {
+  display: flex;
+  flex-direction: column;
+}
+
+.landing-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+  background: linear-gradient(
+    180deg,
+    var(--color-surface) 0%,
+    var(--color-primary-soft) 100%
+  );
+  border-color: var(--color-primary-border);
+}
+
+.landing-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.landing-hero-title {
+  margin: 0;
+  font-size: 1.65rem;
+  line-height: 1.25;
+  color: var(--color-text-strong);
+}
+
+.landing-hero-subtitle {
+  margin: 0;
+  font-size: 0.96rem;
+}
+
+.landing-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.landing-auth-slot .card {
+  margin-top: 0;
+}
+
+.landing-preview-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.landing-preview-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.landing-preview-title-row h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.landing-steps--wide {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+  border-top: none;
+  margin-top: 0;
+  padding-top: 0;
+}
+
+.landing-step-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.landing-step-card h3 {
+  margin: var(--space-1) 0 0;
+  font-size: 0.98rem;
+  color: var(--color-text-strong);
+}
+
+.onboarding-card {
+  background: linear-gradient(
+    180deg,
+    var(--color-surface) 0%,
+    var(--color-primary-soft) 100%
+  );
+  border-color: var(--color-primary-border);
+}
+
+.onboarding-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.onboarding-header h2 {
+  margin: var(--space-2) 0 0;
+  font-size: 1.2rem;
+}
+
+.onboarding-steps {
+  list-style: none;
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+  font-size: 0.88rem;
+  color: var(--color-text-secondary);
+}
+
+.onboarding-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.onboarding-templates {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.template-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-strong);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.template-card:hover {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.template-card-cta {
+  margin-top: var(--space-1);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--color-primary-text);
+}
+
 .app-footer {
   display: flex;
   justify-content: space-between;
@@ -2097,6 +2259,14 @@ body {
 }
 
 @media (min-width: 641px) and (max-width: 1024px) {
+  .landing-hero {
+    grid-template-columns: 1fr;
+  }
+
+  .onboarding-templates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .app-shell {
     max-width: 820px;
     padding: 1.5rem var(--space-4);
@@ -2131,6 +2301,12 @@ body {
 }
 
 @media (max-width: 640px) {
+  .landing-hero,
+  .landing-steps--wide,
+  .onboarding-templates {
+    grid-template-columns: 1fr;
+  }
+
   .account-profile-grid {
     grid-template-columns: 1fr;
   }

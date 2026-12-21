@@ -10,9 +10,10 @@ import {
 } from "./api/client";
 import { AnalysisForm } from "./components/AnalysisForm";
 import { ApprovalPanel } from "./components/ApprovalPanel";
-import { AuthForm } from "./components/AuthForm";
+import { LandingPage } from "./components/LandingPage";
 import { LiveTraceView } from "./components/LiveTraceView";
 import { NotFoundPage } from "./components/NotFoundPage";
+import { OnboardingChecklist } from "./components/OnboardingChecklist";
 import { ReportView } from "./components/ReportView";
 import { ScoreTable } from "./components/ScoreTable";
 import { ToastContainer } from "./components/ToastContainer";
@@ -137,6 +138,15 @@ export function App() {
   const [initialError, setInitialError] = useState(null);
   const [loadingSelection, setLoadingSelection] = useState(false);
   const [selectionError, setSelectionError] = useState(null);
+  const [formPrefill, setFormPrefill] = useState(null);
+  const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem("terravyn_onboarding_dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
 
   const loadUserAnalyses = useCallback(async () => {
     setInitialLoading(true);
@@ -464,6 +474,23 @@ export function App() {
     [dismissToast]
   );
 
+  const handleUseTemplate = useCallback(
+    (template) => {
+      setFormPrefill({ ...template, _seq: Date.now() });
+      pushToast(`Loaded template: ${template.title}`, "info");
+    },
+    [pushToast]
+  );
+
+  const handleDismissOnboarding = useCallback(() => {
+    setOnboardingDismissed(true);
+    try {
+      window.localStorage.setItem("terravyn_onboarding_dismissed", "1");
+    } catch {
+      // Ignore storage access errors.
+    }
+  }, []);
+
   useEffect(() => {
     if (typeof document !== "undefined") {
       document.documentElement.dataset.theme = theme;
@@ -709,7 +736,7 @@ export function App() {
               </div>
             </section>
           ) : (
-            <AuthForm
+            <LandingPage
               onAuthenticated={handleAuthenticated}
               notice={sessionNotice}
               onOpenLegal={openLegalPage}
@@ -768,7 +795,16 @@ export function App() {
           </Suspense>
         ) : (
           <>
-            <AnalysisForm onCreated={handleCreated} />
+            {!initialLoading &&
+              !selectedAnalysis &&
+              analyses.length === 0 &&
+              !onboardingDismissed && (
+                <OnboardingChecklist
+                  onUseTemplate={handleUseTemplate}
+                  onDismiss={handleDismissOnboarding}
+                />
+              )}
+            <AnalysisForm onCreated={handleCreated} prefill={formPrefill} />
 
             {selectionError && (
               <div className="form-error error-banner" role="alert">

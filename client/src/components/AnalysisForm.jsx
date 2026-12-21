@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { createAnalysis } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
@@ -13,7 +13,7 @@ const SUGGESTED_REGIONS = [
 const SUGGESTED_PRICE_BANDS = ["budget", "mid-range", "premium", "enterprise"];
 const MAX_REGIONS = 5;
 
-export function AnalysisForm({ onCreated }) {
+export function AnalysisForm({ onCreated, prefill = null }) {
   const [product, setProduct] = useState("");
   const [priceBand, setPriceBand] = useState("mid-range");
   const [targetCustomer, setTargetCustomer] = useState("");
@@ -21,6 +21,20 @@ export function AnalysisForm({ onCreated }) {
   const [customRegion, setCustomRegion] = useState("");
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!prefill) return;
+    setProduct(prefill.product ?? "");
+    setPriceBand(prefill.price_band ?? "mid-range");
+    setTargetCustomer(prefill.target_customer ?? "");
+    setRegions(
+      Array.isArray(prefill.regions) && prefill.regions.length > 0
+        ? [...prefill.regions]
+        : ["North America", "Western Europe"]
+    );
+    setCustomRegion("");
+    setError(null);
+  }, [prefill]);
 
   function toggleRegion(region) {
     setError(null);

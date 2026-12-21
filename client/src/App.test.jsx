@@ -530,4 +530,39 @@ describe("App end-to-end user workflows", () => {
     );
     expect(window.location.pathname).toBe("/privacy");
   });
+
+  it("shows guided onboarding templates on first run and prefills AnalysisForm", async () => {
+    window.localStorage.clear();
+    window.history.replaceState({}, "", "/");
+    const user = userEvent.setup();
+    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
+    vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
+    vi.spyOn(api, "listAnalyses").mockResolvedValue({
+      items: [],
+      next_cursor: null,
+      has_more: false,
+    });
+
+    render(<App />);
+
+    await waitFor(() =>
+      expect(
+        screen.getByText("Launch your first market-entry analysis")
+      ).toBeInTheDocument()
+    );
+
+    await user.click(screen.getByRole("button", { name: /Cold-Chain IoT Sensor/i }));
+    expect(screen.getByLabelText("Product")).toHaveValue(
+      "B2B cold-chain telemetry sensor"
+    );
+    expect(screen.getByLabelText("Target Customer")).toHaveValue(
+      "Cold-storage logistics operators"
+    );
+    expect(screen.getByLabelText("Price Band")).toHaveValue("enterprise");
+
+    await user.click(screen.getByRole("button", { name: "Hide guide" }));
+    expect(
+      screen.queryByText("Launch your first market-entry analysis")
+    ).not.toBeInTheDocument();
+  });
 });
