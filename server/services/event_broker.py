@@ -4,7 +4,6 @@ import threading
 
 from fastapi import Request
 from pymongo.database import Database
-
 from server.repositories.events import save_stream_event
 from server.schemas import AnalysisStatus, TraceEvent
 

@@ -11,12 +11,12 @@ describe("ApprovalPanel", () => {
     const user = userEvent.setup();
     const active = makeAnalysis({ status: "running" });
     const cancelled = makeAnalysis({ status: "cancelled" });
-    const cancelSpy = vi
-      .spyOn(api, "cancelAnalysis")
-      .mockResolvedValueOnce(cancelled);
+    const cancelSpy = vi.spyOn(api, "cancelAnalysis").mockResolvedValueOnce(cancelled);
     const onApproved = vi.fn();
 
-    render(<ApprovalPanel analysis={active} onApproved={onApproved} onDeleted={vi.fn()} />);
+    render(
+      <ApprovalPanel analysis={active} onApproved={onApproved} onDeleted={vi.fn()} />
+    );
 
     expect(screen.getByText("Research In Progress")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel Run" }));
@@ -39,26 +39,15 @@ describe("ApprovalPanel", () => {
       rejection_reason: "Need competitor margins",
       rejected_at: "2026-12-01T12:05:00Z",
     });
-    const approveSpy = vi
-      .spyOn(api, "approveAnalysis")
-      .mockResolvedValueOnce(approved);
-    const rejectSpy = vi
-      .spyOn(api, "rejectAnalysis")
-      .mockResolvedValueOnce(rejected);
+    const approveSpy = vi.spyOn(api, "approveAnalysis").mockResolvedValueOnce(approved);
+    const rejectSpy = vi.spyOn(api, "rejectAnalysis").mockResolvedValueOnce(rejected);
     const onApproved = vi.fn();
 
     render(
-      <ApprovalPanel
-        analysis={awaiting}
-        onApproved={onApproved}
-        onDeleted={vi.fn()}
-      />
+      <ApprovalPanel analysis={awaiting} onApproved={onApproved} onDeleted={vi.fn()} />
     );
 
-    await user.selectOptions(
-      screen.getByLabelText("Target Region"),
-      "Western Europe"
-    );
+    await user.selectOptions(screen.getByLabelText("Target Region"), "Western Europe");
     await user.type(
       screen.getByLabelText("Decision Note / Rejection Reason (optional)"),
       "Prioritize EU"
@@ -97,9 +86,7 @@ describe("ApprovalPanel", () => {
       status: "running",
       feedback: "Check enterprise B2B channels",
     });
-    const rerunSpy = vi
-      .spyOn(api, "rerunAnalysis")
-      .mockResolvedValueOnce(rerunResult);
+    const rerunSpy = vi.spyOn(api, "rerunAnalysis").mockResolvedValueOnce(rerunResult);
     const deleteSpy = vi
       .spyOn(api, "deleteAnalysis")
       .mockResolvedValueOnce({ deleted: true });
@@ -121,14 +108,9 @@ describe("ApprovalPanel", () => {
       screen.getByLabelText("Feedback for Next Research Pass"),
       "Check enterprise B2B channels"
     );
-    await user.click(
-      screen.getByRole("button", { name: "Launch Feedback Re-run" })
-    );
+    await user.click(screen.getByRole("button", { name: "Launch Feedback Re-run" }));
 
-    expect(rerunSpy).toHaveBeenCalledWith(
-      rejected.id,
-      "Check enterprise B2B channels"
-    );
+    expect(rerunSpy).toHaveBeenCalledWith(rejected.id, "Check enterprise B2B channels");
     expect(onApproved).toHaveBeenCalledWith(rerunResult);
 
     await user.click(screen.getByRole("button", { name: "Delete" }));

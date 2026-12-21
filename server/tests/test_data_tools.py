@@ -1,7 +1,6 @@
 import unittest
 
 from pydantic import ValidationError
-
 from server.data_tools import (
     CheckRegulationsInput,
     GetCompetitorsInput,
@@ -28,9 +27,7 @@ class QueryDemographicsTests(unittest.TestCase):
         self.assertIsNone(custom["demographics"])
         self.assertIn("web_search", custom["notice"])
 
-        case_insensitive = query_demographics(
-            QueryDemographicsInput(region="south asia")
-        )
+        case_insensitive = query_demographics(QueryDemographicsInput(region="south asia"))
         self.assertEqual(case_insensitive["region"], "South Asia")
         self.assertEqual(case_insensitive["data_status"], "synthetic_mock")
 
@@ -47,12 +44,7 @@ class GetCompetitorsTests(unittest.TestCase):
 
         self.assertEqual(result["region"], "North America")
         self.assertEqual(len(result["competitors"]), 2)
-        self.assertTrue(
-            all(
-                item["region"] == "North America"
-                for item in result["competitors"]
-            )
-        )
+        self.assertTrue(all(item["region"] == "North America" for item in result["competitors"]))
         self.assertEqual(result["data_status"], "synthetic_mock")
         self.assertIn("fictional placeholders", result["notice"])
 
@@ -76,9 +68,7 @@ class CheckRegulationsTests(unittest.TestCase):
 
         self.assertEqual(result["region"], "South Asia")
         self.assertEqual(len(result["checks"]), 2)
-        self.assertTrue(
-            all(item["region"] == "South Asia" for item in result["checks"])
-        )
+        self.assertTrue(all(item["region"] == "South Asia" for item in result["checks"]))
         self.assertEqual(result["data_status"], "synthetic_mock")
         self.assertIn("not legal advice", result["notice"])
 

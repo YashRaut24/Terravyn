@@ -93,9 +93,7 @@ class AgentRetryTests(unittest.TestCase):
                     ],
                 }
             )
-            return SimpleNamespace(
-                choices=[SimpleNamespace(message=message)]
-            )
+            return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
         weak = {
             "claim": "Demand may exist",
@@ -115,18 +113,14 @@ class AgentRetryTests(unittest.TestCase):
             id="call-empty-search",
             function=SimpleNamespace(
                 name="web_search",
-                arguments=json.dumps(
-                    {"query": "reusable bottle demand", "max_results": 1}
-                ),
+                arguments=json.dumps({"query": "reusable bottle demand", "max_results": 1}),
             ),
         )
         second_empty_search_call = SimpleNamespace(
             id="call-empty-search-retry",
             function=SimpleNamespace(
                 name="web_search",
-                arguments=json.dumps(
-                    {"query": "bottle demand alternative", "max_results": 1}
-                ),
+                arguments=json.dumps({"query": "bottle demand alternative", "max_results": 1}),
             ),
         )
         research_responses = [
@@ -135,9 +129,7 @@ class AgentRetryTests(unittest.TestCase):
             completion(tool_calls=[second_empty_search_call]),
             completion(json.dumps(strong)),
         ]
-        research_responses.extend(
-            completion(json.dumps(strong)) for _ in range(3)
-        )
+        research_responses.extend(completion(json.dumps(strong)) for _ in range(3))
 
         client = groq_factory.return_value
         client.chat.completions.create.side_effect = [
@@ -203,16 +195,9 @@ class AgentRetryTests(unittest.TestCase):
         )
         self.assertEqual(client.chat.completions.create.call_count, 8)
         request_calls = client.chat.completions.create.call_args_list
-        all_messages = [
-            message
-            for call in request_calls
-            for message in call.kwargs["messages"]
-        ]
+        all_messages = [message for call in request_calls for message in call.kwargs["messages"]]
         self.assertTrue(
-            any(
-                "different search query" in message.get("content", "")
-                for message in all_messages
-            )
+            any("different search query" in message.get("content", "") for message in all_messages)
         )
         self.assertTrue(
             any(
@@ -220,9 +205,7 @@ class AgentRetryTests(unittest.TestCase):
                 for message in all_messages
             )
         )
-        self.assertTrue(
-            any(call.kwargs.get("tool_choice") == "none" for call in request_calls)
-        )
+        self.assertTrue(any(call.kwargs.get("tool_choice") == "none" for call in request_calls))
 
     @patch.dict(os.environ, {"GROQ_API_KEY": "test-key", "GROQ_MODEL": "test-model"})
     @patch("server.agent.write_plan")
@@ -366,8 +349,7 @@ class AgentRetryTests(unittest.TestCase):
         self.assertEqual(len(state.findings), 4)
         self.assertFalse(
             any(
-                e.stage == "stop_rule"
-                and e.details.get("reason") == "repeated tool failure"
+                e.stage == "stop_rule" and e.details.get("reason") == "repeated tool failure"
                 for e in result.trace
             )
         )
@@ -457,7 +439,9 @@ class AgentRetryTests(unittest.TestCase):
         router_factory.return_value.list_tools.return_value = []
         router_factory.return_value.dispatch.return_value = {
             "query": "bottle demand",
-            "results": [{"title": "Study", "snippet": "Growing", "url": "https://example.com/study"}],
+            "results": [
+                {"title": "Study", "snippet": "Growing", "url": "https://example.com/study"}
+            ],
         }
         score_region_mock.return_value = RegionScore(
             region="North America",

@@ -61,9 +61,7 @@ function navigateHistory(path, { replace = false } = {}) {
 
 export function App() {
   const [initialRoute] = useState(() =>
-    parseAppRoute(
-      typeof window !== "undefined" ? window.location.pathname : "/"
-    )
+    parseAppRoute(typeof window !== "undefined" ? window.location.pathname : "/")
   );
   const [connection, setConnection] = useState("checking");
   const [user, setUser] = useState(null);
@@ -96,8 +94,8 @@ export function App() {
 
       const targetId =
         route.page === "workspace"
-          ? route.analysisId ?? items[0]?.id ?? null
-          : items[0]?.id ?? null;
+          ? (route.analysisId ?? items[0]?.id ?? null)
+          : (items[0]?.id ?? null);
 
       setSelectedId(targetId);
 
@@ -126,9 +124,7 @@ export function App() {
       }
     } catch (err) {
       if (err?.response?.status !== 401) {
-        setInitialError(
-          getErrorMessage(err, "Unable to load your saved analyses.")
-        );
+        setInitialError(getErrorMessage(err, "Unable to load your saved analyses."));
       }
     } finally {
       setInitialLoading(false);
@@ -154,9 +150,7 @@ export function App() {
         setSelectedId(null);
       } else {
         setConnection("disconnected");
-        setInitialError(
-          getErrorMessage(err, "Unable to connect to the Terravyn API.")
-        );
+        setInitialError(getErrorMessage(err, "Unable to connect to the Terravyn API."));
       }
     } finally {
       setAuthChecking(false);
@@ -266,8 +260,7 @@ export function App() {
         incoming.trace === undefined;
       const preserveHydrated =
         incomingIsSummary ||
-        (existingTraceLen > incomingTraceLen &&
-          existing.status === incoming.status);
+        (existingTraceLen > incomingTraceLen && existing.status === incoming.status);
       if (preserveHydrated) {
         return {
           ...existing,
@@ -318,9 +311,7 @@ export function App() {
         const fresh = await getAnalysis(analysisId);
         handleAnalysisUpdate(fresh);
       } catch (err) {
-        setSelectionError(
-          getErrorMessage(err, "Failed to refresh selected analysis.")
-        );
+        setSelectionError(getErrorMessage(err, "Failed to refresh selected analysis."));
       } finally {
         setLoadingSelection(false);
       }
@@ -329,9 +320,7 @@ export function App() {
   );
 
   const handleAnalysisDeleted = useCallback((deletedId) => {
-    setTotalAnalysesCount((prev) =>
-      prev === null ? null : Math.max(0, prev - 1)
-    );
+    setTotalAnalysesCount((prev) => (prev === null ? null : Math.max(0, prev - 1)));
     setAnalyses((prev) => {
       const remaining = prev.filter((item) => item.id !== deletedId);
       setSelectedId((prevSelected) => {
@@ -383,8 +372,7 @@ export function App() {
     return () => window.removeEventListener("popstate", handlePopState);
   }, [handleSelectAnalysis]);
 
-  const selectedAnalysis =
-    analyses.find((item) => item.id === selectedId) ?? null;
+  const selectedAnalysis = analyses.find((item) => item.id === selectedId) ?? null;
 
   const pillClass =
     connection === "connected"
@@ -472,10 +460,7 @@ export function App() {
             </div>
           </section>
         ) : (
-          <AuthForm
-            onAuthenticated={handleAuthenticated}
-            notice={sessionNotice}
-          />
+          <AuthForm onAuthenticated={handleAuthenticated} notice={sessionNotice} />
         )
       ) : page === "history" ? (
         <HistoryPage
@@ -543,11 +528,7 @@ export function App() {
           <section className="card">
             <div className="recent-header">
               <h2>Recent Analyses</h2>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={openHistoryTab}
-              >
+              <button type="button" className="btn-secondary" onClick={openHistoryTab}>
                 View All History
               </button>
             </div>

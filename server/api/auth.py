@@ -1,6 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pymongo.database import Database
-
 from server.auth import (
     authenticate_user,
     clear_session_cookie,

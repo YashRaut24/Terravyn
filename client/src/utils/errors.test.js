@@ -5,18 +5,30 @@ import { getErrorMessage } from "./errors";
 
 describe("getErrorMessage", () => {
   it("extracts string detail from Axios error response", () => {
-    const err = new AxiosError("Request failed", "ERR_BAD_REQUEST", {}, {}, {
-      status: 400,
-      data: { detail: "Region list cannot contain duplicates." },
-    });
+    const err = new AxiosError(
+      "Request failed",
+      "ERR_BAD_REQUEST",
+      {},
+      {},
+      {
+        status: 400,
+        data: { detail: "Region list cannot contain duplicates." },
+      }
+    );
     expect(getErrorMessage(err)).toBe("Region list cannot contain duplicates.");
   });
 
   it("extracts first FastAPI validation msg from array detail", () => {
-    const err = new AxiosError("Unprocessable", "ERR_BAD_REQUEST", {}, {}, {
-      status: 422,
-      data: { detail: [{ msg: "Field required", loc: ["body", "product"] }] },
-    });
+    const err = new AxiosError(
+      "Unprocessable",
+      "ERR_BAD_REQUEST",
+      {},
+      {},
+      {
+        status: 422,
+        data: { detail: [{ msg: "Field required", loc: ["body", "product"] }] },
+      }
+    );
     expect(getErrorMessage(err)).toBe("Field required");
   });
 

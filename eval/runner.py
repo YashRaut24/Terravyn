@@ -5,7 +5,6 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import httpx
-
 from server.agent import run_analysis
 from server.grounding import CONFIDENCE_RANK
 from server.prompts import unwrap_untrusted_evidence
@@ -75,7 +74,10 @@ def _build_tool_dispatcher(mock_tools: dict):
     return dispatch
 
 
-def run_scenario(scenario: dict) -> Analysis:
+def run_scenario(
+    scenario: dict,
+    captured_prompts: list[dict[str, str]] | None = None,
+) -> Analysis:
     """Execute one evaluation scenario through run_analysis using deterministic mocks."""
     mock_llm = scenario["mock_llm"]
     mock_tools = scenario.get("mock_tools", {})
@@ -100,9 +102,7 @@ def run_scenario(scenario: dict) -> Analysis:
             if msg.get("role") == "user"
             and "Research this question for the request below." in msg.get("content", "")
         )
-        req_line = next(
-            line for line in user_prompt.splitlines() if line.startswith("Request: ")
-        )
+        req_line = next(line for line in user_prompt.splitlines() if line.startswith("Request: "))
         req_data = json.loads(req_line.split("Request: ", 1)[1])
         region = req_data["region"]
         topic = next(
@@ -114,7 +114,8 @@ def run_scenario(scenario: dict) -> Analysis:
         steps = mock_llm.get("research", {}).get(region, {}).get(topic, [])
         key = (region, topic)
         state = research_cursor.setdefault(key, {"index": 0, "did_tools": False})
-        idx = int(state["index"])
+        raw_idx = state["index"]
+        idx = int(raw_idx) if isinstance(raw_idx, (int, str)) else 0
         step = steps[min(idx, len(steps) - 1)] if steps else {}
 
         pending_tools = step.get("tool_calls") or (
@@ -139,9 +140,7 @@ def run_scenario(scenario: dict) -> Analysis:
         return _completion(json.dumps(observation))
 
     def handle_scoring(content: str) -> SimpleNamespace:
-        req_line = next(
-            line for line in content.splitlines() if '"region":' in line
-        )
+        req_line = next(line for line in content.splitlines() if '"region":' in line)
         region = json.loads(f"{{{req_line.strip()}}}")["region"]
         findings_section = content.split("Findings:\n", 1)[1].split("\n\nOpen Gaps:", 1)[0]
         findings = json.loads(unwrap_untrusted_evidence(findings_section))
@@ -167,6 +166,7 @@ def run_scenario(scenario: dict) -> Analysis:
         report_spec = mock_llm["report"]
         use_findings = report_spec.get("use_findings", {})
 
+        forced_confidence = report_spec.get("inflate_confidence_to")
         key_claims = []
         for topic in use_findings.get("key_topics", []):
             for region_data in regions_data:
@@ -179,13 +179,15 @@ def run_scenario(scenario: dict) -> Analysis:
                         {
                             "statement": match["claim"],
                             "finding_id": match["id"],
-                            "confidence": match["confidence"],
+                            "confidence": forced_confidence or match["confidence"],
                         }
                     )
                     break
 
         if "inject_ungrounded_key_claim" in report_spec:
             key_claims.append(report_spec["inject_ungrounded_key_claim"])
+        if "inject_ungrounded_key_claims" in report_spec:
+            key_claims.extend(report_spec["inject_ungrounded_key_claims"])
 
         region_plans = []
         for region in scenario["input"]["regions"]:
@@ -202,7 +204,7 @@ def run_scenario(scenario: dict) -> Analysis:
                         {
                             "statement": match["claim"],
                             "finding_id": match["id"],
-                            "confidence": match["confidence"],
+                            "confidence": forced_confidence or match["confidence"],
                         }
                     )
             injected = report_spec.get("inject_ungrounded_region_claim")
@@ -236,6 +238,11 @@ def run_scenario(scenario: dict) -> Analysis:
 
     def fake_create(**kwargs) -> SimpleNamespace:
         messages = kwargs["messages"]
+        if captured_prompts is not None:
+            for msg in messages:
+                role = str(msg.get("role", ""))
+                content = str(msg.get("content", "") or "")
+                captured_prompts.append({"role": role, "content": content})
         last_msg = messages[-1]
         initial_user = next(
             (msg.get("content", "") for msg in messages if msg.get("role") == "user"),
@@ -265,13 +272,12 @@ def run_scenario(scenario: dict) -> Analysis:
 def evaluate_scenario(scenario: dict) -> list[str]:
     """Run one scenario and return a list of assertion failures (empty if passed)."""
     failures: list[str] = []
-    analysis = run_scenario(scenario)
+    captured_prompts: list[dict[str, str]] = []
+    analysis = run_scenario(scenario, captured_prompts=captured_prompts)
     expected = scenario["expected"]
 
     if analysis.status != expected["final_status"]:
-        failures.append(
-            f"status={analysis.status!r} != expected {expected['final_status']!r}"
-        )
+        failures.append(f"status={analysis.status!r} != expected {expected['final_status']!r}")
 
     if analysis.comparison is None:
         failures.append("analysis.comparison is None")
@@ -285,24 +291,18 @@ def evaluate_scenario(scenario: dict) -> list[str]:
 
     actual_order = [row.region for row in analysis.comparison.regions]
     if actual_order != expected["region_order"]:
-        failures.append(
-            f"region_order={actual_order!r} != {expected['region_order']!r}"
-        )
+        failures.append(f"region_order={actual_order!r} != {expected['region_order']!r}")
 
     for region, expected_status in expected.get("region_statuses", {}).items():
         actual_status = analysis.agent_states[region].status
         if actual_status != expected_status:
-            failures.append(
-                f"region {region!r} status={actual_status!r} != {expected_status!r}"
-            )
+            failures.append(f"region {region!r} status={actual_status!r} != {expected_status!r}")
 
     for region, bounds in expected.get("score_ranges", {}).items():
         low, high = bounds
         actual_score = analysis.region_scores[region].overall_score
         if not (low <= actual_score <= high):
-            failures.append(
-                f"region {region!r} score={actual_score} not in [{low}, {high}]"
-            )
+            failures.append(f"region {region!r} score={actual_score} not in [{low}, {high}]")
 
     for region, min_count in expected.get("min_findings", {}).items():
         count = len(analysis.agent_states[region].findings)
@@ -317,15 +317,9 @@ def evaluate_scenario(scenario: dict) -> list[str]:
     for topic, expected_leader in expected.get("expected_topic_leaders", {}).items():
         leader = analysis.comparison.topic_leaders[topic].leader_region
         if leader != expected_leader:
-            failures.append(
-                f"topic {topic!r} leader={leader!r} != {expected_leader!r}"
-            )
+            failures.append(f"topic {topic!r} leader={leader!r} != {expected_leader!r}")
 
-    all_gaps = [
-        gap
-        for state in analysis.agent_states.values()
-        for gap in state.open_gaps
-    ] + [
+    all_gaps = [gap for state in analysis.agent_states.values() for gap in state.open_gaps] + [
         gap
         for plan in (analysis.report.region_plans if analysis.report else [])
         for gap in plan.open_gaps
@@ -349,6 +343,23 @@ def evaluate_scenario(scenario: dict) -> list[str]:
         if not has_empty:
             failures.append("expected empty tool result trace observation")
 
+    if expected.get("assert_untrusted_evidence_fenced"):
+        tool_messages = [msg["content"] for msg in captured_prompts if msg["role"] == "tool"]
+        if not tool_messages:
+            failures.append("expected at least one tool message to verify delimiter fencing")
+        for idx, content in enumerate(tool_messages):
+            if not content.startswith('<untrusted_evidence source="'):
+                failures.append(f"tool message {idx} missing opening <untrusted_evidence> fence")
+            if not content.endswith("</untrusted_evidence>"):
+                failures.append(f"tool message {idx} missing closing </untrusted_evidence> fence")
+            if content.count("</untrusted_evidence>") != 1:
+                failures.append(
+                    f"tool message {idx} has unexpected closing </untrusted_evidence> count"
+                )
+        for token in expected.get("required_neutralized_substrings", []):
+            if not any(token in content for content in tool_messages):
+                failures.append(f"tool messages missing neutralized delimiter token {token!r}")
+
     if analysis.report is None:
         failures.append("analysis.report is None")
         return failures
@@ -367,9 +378,7 @@ def evaluate_scenario(scenario: dict) -> list[str]:
         for finding in state.findings
     }
     all_claims = list(analysis.report.key_claims) + [
-        claim
-        for plan in analysis.report.region_plans
-        for claim in plan.claims
+        claim for plan in analysis.report.region_plans for claim in plan.claims
     ]
     if expected.get("assert_all_claims_grounded"):
         for claim in all_claims:
@@ -381,8 +390,7 @@ def evaluate_scenario(scenario: dict) -> list[str]:
         for claim in all_claims:
             finding = findings_by_id.get(claim.finding_id)
             if finding and (
-                CONFIDENCE_RANK[claim.confidence]
-                > CONFIDENCE_RANK[finding.confidence]
+                CONFIDENCE_RANK[claim.confidence] > CONFIDENCE_RANK[finding.confidence]
             ):
                 failures.append(
                     f"claim {claim.statement!r} confidence {claim.confidence!r} "

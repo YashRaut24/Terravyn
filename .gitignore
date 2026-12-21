@@ -8,3 +8,8 @@ __pycache__/
 *.py[cod]
 venv/
 .venv/
+.coverage
+htmlcov/
+client/coverage/
+client/playwright-report/
+client/test-results/

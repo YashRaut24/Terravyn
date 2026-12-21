@@ -4,7 +4,6 @@ from pathlib import Path
 from dotenv import load_dotenv
 from groq import Groq
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-
 from server.comparison import rank_regions
 from server.grounding import (
     CONFIDENCE_RANK,
@@ -13,7 +12,6 @@ from server.grounding import (
 )
 from server.llm import create_groq_client
 from server.prompts import SYSTEM_PROMPT, build_report_prompt
-from server.telemetry import tracked_chat_completion
 from server.schemas import (
     Analysis,
     Finding,
@@ -21,6 +19,7 @@ from server.schemas import (
     RegionEntryPlan,
     ReportClaim,
 )
+from server.telemetry import tracked_chat_completion
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT_DIR / ".env")
@@ -80,9 +79,7 @@ def render_report_markdown(
 
     if key_claims:
         lines.extend(["", "### Key Evidence-Backed Claims", ""])
-        lines.extend(
-            _format_claim_line(claim, findings_by_id) for claim in key_claims
-        )
+        lines.extend(_format_claim_line(claim, findings_by_id) for claim in key_claims)
 
     if analysis.comparison is not None:
         lines.extend(
@@ -105,10 +102,7 @@ def render_report_markdown(
         )
         lines.extend(["", "### Supporting Claims", ""])
         if plan.claims:
-            lines.extend(
-                _format_claim_line(claim, findings_by_id)
-                for claim in plan.claims
-            )
+            lines.extend(_format_claim_line(claim, findings_by_id) for claim in plan.claims)
         else:
             lines.append("- No verified findings recorded for this region.")
 
@@ -135,9 +129,7 @@ def _validate_claim(
 
     finding = findings_by_id.get(claim.finding_id)
     if finding is None:
-        errors.append(
-            f"{context} cited unknown finding_id {claim.finding_id!r}."
-        )
+        errors.append(f"{context} cited unknown finding_id {claim.finding_id!r}.")
         return errors
 
     if expected_region is not None and finding.region != expected_region:
@@ -163,22 +155,16 @@ def _validate_report_draft(
     if not draft.executive_summary.strip():
         errors.append("executive_summary must not be empty.")
 
-    if (
-        draft.recommended_region is not None
-        and draft.recommended_region not in analysis.regions
-    ):
+    if draft.recommended_region is not None and draft.recommended_region not in analysis.regions:
         errors.append(
             f"recommended_region {draft.recommended_region!r} is not in requested regions."
         )
 
     planned_regions = [item.region for item in draft.region_plans]
-    if (
-        len(planned_regions) != len(set(planned_regions))
-        or set(planned_regions) != set(analysis.regions)
+    if len(planned_regions) != len(set(planned_regions)) or set(planned_regions) != set(
+        analysis.regions
     ):
-        errors.append(
-            "region_plans must include each requested region exactly once."
-        )
+        errors.append("region_plans must include each requested region exactly once.")
 
     if not draft.key_claims:
         errors.append("key_claims must include at least one linked claim.")
@@ -194,9 +180,7 @@ def _validate_report_draft(
 
     for item in draft.region_plans:
         if not item.recommendation.strip():
-            errors.append(
-                f"Region {item.region!r} recommendation must not be empty."
-            )
+            errors.append(f"Region {item.region!r} recommendation must not be empty.")
         state = analysis.agent_states.get(item.region)
         region_findings = state.findings if state else []
         if region_findings and not item.claims:
@@ -274,9 +258,7 @@ def write_plan(
         finding.id: finding
         for region in analysis.regions
         for finding in (
-            analysis.agent_states[region].findings
-            if region in analysis.agent_states
-            else []
+            analysis.agent_states[region].findings if region in analysis.agent_states else []
         )
     }
     if not findings_by_id:
@@ -285,17 +267,13 @@ def write_plan(
     if client is None:
         api_key = os.getenv("GROQ_API_KEY")
         if not api_key:
-            raise RuntimeError(
-                "GROQ_API_KEY is missing from the repository-root .env file"
-            )
+            raise RuntimeError("GROQ_API_KEY is missing from the repository-root .env file")
         client = create_groq_client(api_key, client_cls=Groq)
 
     if model is None:
         model = os.getenv("GROQ_MODEL")
         if not model:
-            raise RuntimeError(
-                "GROQ_MODEL is missing from the repository-root .env file"
-            )
+            raise RuntimeError("GROQ_MODEL is missing from the repository-root .env file")
 
     messages: list[dict[str, str]] = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -387,9 +365,7 @@ def write_plan(
             )
 
     if draft is None:
-        raise ValueError(
-            f"Failed to produce valid market-entry report: {last_error}"
-        )
+        raise ValueError(f"Failed to produce valid market-entry report: {last_error}")
 
     draft_by_region = {item.region: item for item in draft.region_plans}
     ranked_regions = rank_regions(analysis)
@@ -407,15 +383,12 @@ def write_plan(
             )
             for claim in item.claims
         ]
-        cleaned_steps = [
-            step.strip() for step in item.next_steps if step.strip()
-        ]
+        cleaned_steps = [step.strip() for step in item.next_steps if step.strip()]
         open_gaps = list(state.open_gaps) if state else []
         removed_for_region = removed_region_claims.get(region, 0)
         if removed_for_region > 0:
             open_gaps.append(
-                f"Removed {removed_for_region} ungrounded claim(s) "
-                "with no supporting finding."
+                f"Removed {removed_for_region} ungrounded claim(s) with no supporting finding."
             )
         if removed_key_claims > 0:
             open_gaps.append(

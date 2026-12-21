@@ -8,9 +8,7 @@ import { ReportView } from "./ReportView";
 describe("ReportView", () => {
   it("renders loading, failure, and empty states when report is null", () => {
     const { rerender } = render(
-      <ReportView
-        analysis={makeAnalysis({ status: "running", report: null })}
-      />
+      <ReportView analysis={makeAnalysis({ status: "running", report: null })} />
     );
     expect(screen.getByRole("status")).toHaveTextContent(
       /Waiting for region scoring and grounding checks/
@@ -28,9 +26,7 @@ describe("ReportView", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Grounding failed");
 
     rerender(
-      <ReportView
-        analysis={makeAnalysis({ status: "cancelled", report: null })}
-      />
+      <ReportView analysis={makeAnalysis({ status: "cancelled", report: null })} />
     );
     expect(
       screen.getByText("No report has been generated for this analysis yet.")
@@ -52,19 +48,13 @@ describe("ReportView", () => {
         "North America leads demand readiness with 18% annual adoption growth."
       )
     ).toBeInTheDocument();
-    expect(screen.getAllByText("high confidence").length).toBeGreaterThanOrEqual(
-      2
-    );
+    expect(screen.getAllByText("high confidence").length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText("Source: example.com ↗").length).toBeGreaterThanOrEqual(
       1
     );
-    expect(
-      screen.getByText("Source: Tool evidence (no URL)")
-    ).toBeInTheDocument();
+    expect(screen.getByText("Source: Tool evidence (no URL)")).toBeInTheDocument();
     expect(screen.getByText("Cited Sources (2)")).toBeInTheDocument();
-    expect(
-      screen.getByText("Confirm distributor slotting fees.")
-    ).toBeInTheDocument();
+    expect(screen.getByText("Confirm distributor slotting fees.")).toBeInTheDocument();
     expect(
       screen.getByText("Shortlist 3 national specialty distributors.")
     ).toBeInTheDocument();
@@ -98,9 +88,7 @@ describe("ReportView", () => {
     expect(
       screen.getAllByText("Source: Invalid URL omitted").length
     ).toBeGreaterThanOrEqual(2);
-    expect(
-      screen.getAllByText("Invalid or unsupported URL omitted")
-    ).toHaveLength(2);
+    expect(screen.getAllByText("Invalid or unsupported URL omitted")).toHaveLength(2);
   });
 
   it("allows valid http and https source_url values as external links", () => {

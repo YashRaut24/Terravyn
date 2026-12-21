@@ -1,0 +1,30 @@
+services:
+  mongodb:
+    ports: !reset []
+    restart: always
+
+  api:
+    restart: always
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      WORKER_MODE: external
+      TRUST_PROXY_HEADERS: "true"
+      COOKIE_SECURE: "true"
+      SECURITY_HSTS_ENABLED: "true"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  worker:
+    restart: always
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      WORKER_MODE: external
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  client:
+    restart: always

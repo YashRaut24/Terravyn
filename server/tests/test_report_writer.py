@@ -13,9 +13,7 @@ from server.scoring import TOPIC_WEIGHTS
 def _completion(payload: dict[str, object]) -> SimpleNamespace:
     return SimpleNamespace(
         choices=[
-            SimpleNamespace(
-                message=SimpleNamespace(content=json.dumps(payload), tool_calls=None)
-            )
+            SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload), tool_calls=None))
         ]
     )
 
@@ -162,13 +160,19 @@ class ReportWriterTests(unittest.TestCase):
         report = write_plan(analysis)
 
         self.assertEqual(report.recommended_region, "Western Europe")
-        self.assertEqual([p.region for p in report.region_plans], ["Western Europe", "North America"])
+        self.assertEqual(
+            [p.region for p in report.region_plans], ["Western Europe", "North America"]
+        )
         self.assertEqual([p.rank for p in report.region_plans], [1, 2])
         self.assertEqual(report.region_plans[0].overall_score, 81.5)
         self.assertEqual(report.region_plans[1].overall_score, 62.0)
         self.assertEqual(report.region_plans[1].open_gaps, ["Local fulfillment cost unverified"])
-        self.assertIn("[finding:f-eu-1](https://example.com/eu-demand), confidence: high", report.markdown)
-        self.assertIn("[finding:f-na-1](https://example.com/na-demand), confidence: medium", report.markdown)
+        self.assertIn(
+            "[finding:f-eu-1](https://example.com/eu-demand), confidence: high", report.markdown
+        )
+        self.assertIn(
+            "[finding:f-na-1](https://example.com/na-demand), confidence: medium", report.markdown
+        )
         self.assertIn("Local fulfillment cost unverified", report.markdown)
 
     @patch.dict(os.environ, {"GROQ_API_KEY": "test-key", "GROQ_MODEL": "test-model"})
@@ -258,7 +262,9 @@ class ReportWriterTests(unittest.TestCase):
         report = write_plan(analysis)
 
         self.assertEqual(client.chat.completions.create.call_count, 2)
-        retry_msg = client.chat.completions.create.call_args_list[1].kwargs["messages"][-1]["content"]
+        retry_msg = client.chat.completions.create.call_args_list[1].kwargs["messages"][-1][
+            "content"
+        ]
         self.assertIn("invented-id", retry_msg)
         self.assertIn("exceeding finding confidence", retry_msg)
         self.assertEqual(report.key_claims[0].confidence, "low")
@@ -439,20 +445,40 @@ class ReportWriterTests(unittest.TestCase):
 
             prompt_text = kwargs["messages"][-1]["content"]
             if "Topic Weights" in prompt_text:
-                findings_section = prompt_text.split("Findings:\n", 1)[1].split("\n\nOpen Gaps:", 1)[0]
+                findings_section = prompt_text.split("Findings:\n", 1)[1].split(
+                    "\n\nOpen Gaps:", 1
+                )[0]
                 recorded = json.loads(unwrap_untrusted_evidence(findings_section))
                 by_topic = {item["topic"]: item["id"] for item in recorded}
                 return _completion(
                     {
-                        "demand": {"score": 90, "rationale": "High demand", "finding_ids": [by_topic["demand"]]},
-                        "competitors": {"score": 70, "rationale": "Moderate competition", "finding_ids": [by_topic["competitors"]]},
-                        "regulations": {"score": 80, "rationale": "Clear rules", "finding_ids": [by_topic["regulations"]]},
-                        "distribution": {"score": 60, "rationale": "Accessible retail", "finding_ids": [by_topic["distribution"]]},
+                        "demand": {
+                            "score": 90,
+                            "rationale": "High demand",
+                            "finding_ids": [by_topic["demand"]],
+                        },
+                        "competitors": {
+                            "score": 70,
+                            "rationale": "Moderate competition",
+                            "finding_ids": [by_topic["competitors"]],
+                        },
+                        "regulations": {
+                            "score": 80,
+                            "rationale": "Clear rules",
+                            "finding_ids": [by_topic["regulations"]],
+                        },
+                        "distribution": {
+                            "score": 60,
+                            "rationale": "Accessible retail",
+                            "finding_ids": [by_topic["distribution"]],
+                        },
                         "summary": "Strong overall readiness.",
                     }
                 )
 
-            regions_section = prompt_text.split("Region Research & Scores:\n", 1)[1].split("\n\nReturn only valid JSON", 1)[0]
+            regions_section = prompt_text.split("Region Research & Scores:\n", 1)[1].split(
+                "\n\nReturn only valid JSON", 1
+            )[0]
             regions_data = json.loads(unwrap_untrusted_evidence(regions_section))
             findings = regions_data[0]["findings"]
             demand_finding = next(item for item in findings if item["topic"] == "demand")

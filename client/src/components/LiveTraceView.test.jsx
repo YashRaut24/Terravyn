@@ -92,9 +92,7 @@ describe("LiveTraceView", () => {
     const user = userEvent.setup();
     const active = makeAnalysis({ status: "running", trace: [] });
     const latest = makeAnalysis({ status: "failed", error: "Upstream error" });
-    const getAnalysisSpy = vi
-      .spyOn(api, "getAnalysis")
-      .mockResolvedValue(latest);
+    const getAnalysisSpy = vi.spyOn(api, "getAnalysis").mockResolvedValue(latest);
     const onAnalysisUpdate = vi.fn();
 
     render(<LiveTraceView analysis={active} onAnalysisUpdate={onAnalysisUpdate} />);
@@ -167,9 +165,7 @@ describe("LiveTraceView", () => {
     );
 
     rerender(<LiveTraceView analysis={runTwo} onAnalysisUpdate={vi.fn()} />);
-    expect(MockEventSource.instances[1].url).toBe(
-      "/api/analyses/run-2/stream"
-    );
+    expect(MockEventSource.instances[1].url).toBe("/api/analyses/run-2/stream");
   });
 
   it("hydrates mid-run region scores immediately on region_scored before done", async () => {
@@ -192,14 +188,10 @@ describe("LiveTraceView", () => {
       comparison: null,
       report: null,
     });
-    const getSpy = vi
-      .spyOn(api, "getAnalysis")
-      .mockResolvedValueOnce(fullPartial);
+    const getSpy = vi.spyOn(api, "getAnalysis").mockResolvedValueOnce(fullPartial);
     const onAnalysisUpdate = vi.fn();
 
-    render(
-      <LiveTraceView analysis={active} onAnalysisUpdate={onAnalysisUpdate} />
-    );
+    render(<LiveTraceView analysis={active} onAnalysisUpdate={onAnalysisUpdate} />);
 
     const source = MockEventSource.instances[0];
     await act(async () => {

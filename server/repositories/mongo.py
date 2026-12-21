@@ -1,7 +1,7 @@
-from datetime import datetime, timedelta, timezone
 import os
-from pathlib import Path
 import threading
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import Request
@@ -81,19 +81,11 @@ def compute_retention_expiry(
     retention_days: int | None = None,
 ) -> datetime | None:
     """Compute UTC expiration timestamp for MongoDB TTL retention, or None if disabled."""
-    days = (
-        get_analysis_retention_days()
-        if retention_days is None
-        else max(0, retention_days)
-    )
+    days = get_analysis_retention_days() if retention_days is None else max(0, retention_days)
     if days <= 0:
         return None
-    base = anchor or datetime.now(timezone.utc)
-    normalized = (
-        base.replace(tzinfo=timezone.utc)
-        if base.tzinfo is None
-        else base.astimezone(timezone.utc)
-    )
+    base = anchor or datetime.now(UTC)
+    normalized = base.replace(tzinfo=UTC) if base.tzinfo is None else base.astimezone(UTC)
     return normalized + timedelta(days=days)
 
 

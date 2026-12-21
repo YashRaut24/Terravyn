@@ -1,10 +1,9 @@
 import asyncio
 from collections.abc import Mapping
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from pymongo import ReturnDocument
 from pymongo.database import Database
-
 from server.repositories.analyses import load_analysis
 from server.repositories.mongo import (
     ANALYSIS_EVENT_COUNTERS_COLLECTION,
@@ -21,7 +20,7 @@ def save_stream_event(
     ttl_seconds: int = 3600,
 ) -> int:
     """Persist an ordered SSE event frame for cross-worker streaming."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expires_at = now + timedelta(seconds=max(60, ttl_seconds))
     counter = db[ANALYSIS_EVENT_COUNTERS_COLLECTION].find_one_and_update(
         {"_id": analysis_id},
@@ -57,10 +56,7 @@ def load_stream_events(
         .find({"analysis_id": analysis_id, "event_seq": {"$gt": after_event_seq}})
         .sort("event_seq", 1)
     )
-    return [
-        (int(doc["event_seq"]), str(doc["event_type"]), dict(doc["data"]))
-        for doc in cursor
-    ]
+    return [(int(doc["event_seq"]), str(doc["event_type"]), dict(doc["data"])) for doc in cursor]
 
 
 def get_latest_stream_seq(db: Database, analysis_id: str) -> int:

@@ -24,9 +24,7 @@ describe("ScoreTable", () => {
       comparison: null,
     });
     rerender(<ScoreTable analysis={failed} />);
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      /Provider timeout/
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent(/Provider timeout/);
 
     const cancelled = makeAnalysis({
       status: "cancelled",

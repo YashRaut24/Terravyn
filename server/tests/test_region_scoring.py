@@ -4,6 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from server.prompts import unwrap_untrusted_evidence
 from server.schemas import (
     AgentState,
     Analysis,
@@ -12,13 +13,14 @@ from server.schemas import (
     RegionEntryPlan,
     Topic,
 )
-from server.prompts import unwrap_untrusted_evidence
 from server.scoring import TOPIC_WEIGHTS, calculate_weighted_score, score_region
 
 
 def _completion(payload: dict[str, object]) -> SimpleNamespace:
     return SimpleNamespace(
-        choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload), tool_calls=None))]
+        choices=[
+            SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload), tool_calls=None))
+        ]
     )
 
 
@@ -31,7 +33,9 @@ def _sample_analysis() -> Analysis:
     )
 
 
-def _sample_findings(topics: tuple[Topic, ...] = ("demand", "competitors", "regulations", "distribution")) -> list[Finding]:
+def _sample_findings(
+    topics: tuple[Topic, ...] = ("demand", "competitors", "regulations", "distribution"),
+) -> list[Finding]:
     return [
         Finding(
             id=f"finding-{topic}",
@@ -158,15 +162,39 @@ class RegionScoringTests(unittest.TestCase):
         invalid_payload = {
             "demand": {"score": 80, "rationale": "Strong demand", "finding_ids": ["invented-id"]},
             "competitors": {"score": 60, "rationale": "Competition", "finding_ids": []},
-            "regulations": {"score": 70, "rationale": "Regulations", "finding_ids": ["finding-regulations"]},
-            "distribution": {"score": 50, "rationale": "Distribution", "finding_ids": ["finding-distribution"]},
+            "regulations": {
+                "score": 70,
+                "rationale": "Regulations",
+                "finding_ids": ["finding-regulations"],
+            },
+            "distribution": {
+                "score": 50,
+                "rationale": "Distribution",
+                "finding_ids": ["finding-distribution"],
+            },
             "summary": "Summary",
         }
         valid_payload = {
-            "demand": {"score": 80, "rationale": "Strong demand", "finding_ids": ["finding-demand"]},
-            "competitors": {"score": 60, "rationale": "Competition", "finding_ids": ["finding-competitors"]},
-            "regulations": {"score": 70, "rationale": "Regulations", "finding_ids": ["finding-regulations"]},
-            "distribution": {"score": 50, "rationale": "Distribution", "finding_ids": ["finding-distribution"]},
+            "demand": {
+                "score": 80,
+                "rationale": "Strong demand",
+                "finding_ids": ["finding-demand"],
+            },
+            "competitors": {
+                "score": 60,
+                "rationale": "Competition",
+                "finding_ids": ["finding-competitors"],
+            },
+            "regulations": {
+                "score": 70,
+                "rationale": "Regulations",
+                "finding_ids": ["finding-regulations"],
+            },
+            "distribution": {
+                "score": 50,
+                "rationale": "Distribution",
+                "finding_ids": ["finding-distribution"],
+            },
             "summary": "Summary",
         }
         client = groq_factory.return_value
@@ -179,7 +207,9 @@ class RegionScoringTests(unittest.TestCase):
 
         self.assertEqual(result.overall_score, 67.0)
         self.assertEqual(client.chat.completions.create.call_count, 2)
-        retry_prompt = client.chat.completions.create.call_args_list[1].kwargs["messages"][-1]["content"]
+        retry_prompt = client.chat.completions.create.call_args_list[1].kwargs["messages"][-1][
+            "content"
+        ]
         self.assertIn("invented-id", retry_prompt)
         self.assertIn("competitors", retry_prompt)
 
@@ -194,9 +224,21 @@ class RegionScoringTests(unittest.TestCase):
         )
         invalid_payload = {
             "demand": {"score": 80, "rationale": "Strong demand", "finding_ids": ["bogus-id"]},
-            "competitors": {"score": 60, "rationale": "Competition", "finding_ids": ["finding-competitors"]},
-            "regulations": {"score": 70, "rationale": "Regulations", "finding_ids": ["finding-regulations"]},
-            "distribution": {"score": 50, "rationale": "Distribution", "finding_ids": ["finding-distribution"]},
+            "competitors": {
+                "score": 60,
+                "rationale": "Competition",
+                "finding_ids": ["finding-competitors"],
+            },
+            "regulations": {
+                "score": 70,
+                "rationale": "Regulations",
+                "finding_ids": ["finding-regulations"],
+            },
+            "distribution": {
+                "score": 50,
+                "rationale": "Distribution",
+                "finding_ids": ["finding-distribution"],
+            },
             "summary": "Summary",
         }
         client = groq_factory.return_value
@@ -217,10 +259,26 @@ class RegionScoringTests(unittest.TestCase):
             open_gaps=["Distribution not researched"],
         )
         payload = {
-            "demand": {"score": 80, "rationale": "Demand finding", "finding_ids": ["finding-demand"]},
-            "competitors": {"score": 60, "rationale": "Competitor finding", "finding_ids": ["finding-competitors"]},
-            "regulations": {"score": 70, "rationale": "Regulation finding", "finding_ids": ["finding-regulations"]},
-            "distribution": {"score": 0, "rationale": "No distribution findings recorded.", "finding_ids": []},
+            "demand": {
+                "score": 80,
+                "rationale": "Demand finding",
+                "finding_ids": ["finding-demand"],
+            },
+            "competitors": {
+                "score": 60,
+                "rationale": "Competitor finding",
+                "finding_ids": ["finding-competitors"],
+            },
+            "regulations": {
+                "score": 70,
+                "rationale": "Regulation finding",
+                "finding_ids": ["finding-regulations"],
+            },
+            "distribution": {
+                "score": 0,
+                "rationale": "No distribution findings recorded.",
+                "finding_ids": [],
+            },
             "summary": "Partial research score.",
         }
         client = groq_factory.return_value
@@ -236,7 +294,9 @@ class RegionScoringTests(unittest.TestCase):
     @patch("server.agent.write_plan")
     @patch("server.agent.create_default_router")
     @patch("server.agent.Groq")
-    def test_run_analysis_populates_region_scores_citing_findings(self, groq_factory, router_factory, write_plan_mock):
+    def test_run_analysis_populates_region_scores_citing_findings(
+        self, groq_factory, router_factory, write_plan_mock
+    ):
         from server.agent import run_analysis
 
         plan = {
@@ -278,10 +338,26 @@ class RegionScoringTests(unittest.TestCase):
             by_topic = {item["topic"]: item["id"] for item in recorded}
             return _completion(
                 {
-                    "demand": {"score": 90, "rationale": "High demand", "finding_ids": [by_topic["demand"]]},
-                    "competitors": {"score": 70, "rationale": "Healthy gap", "finding_ids": [by_topic["competitors"]]},
-                    "regulations": {"score": 80, "rationale": "Clear rules", "finding_ids": [by_topic["regulations"]]},
-                    "distribution": {"score": 60, "rationale": "Standard retail", "finding_ids": [by_topic["distribution"]]},
+                    "demand": {
+                        "score": 90,
+                        "rationale": "High demand",
+                        "finding_ids": [by_topic["demand"]],
+                    },
+                    "competitors": {
+                        "score": 70,
+                        "rationale": "Healthy gap",
+                        "finding_ids": [by_topic["competitors"]],
+                    },
+                    "regulations": {
+                        "score": 80,
+                        "rationale": "Clear rules",
+                        "finding_ids": [by_topic["regulations"]],
+                    },
+                    "distribution": {
+                        "score": 60,
+                        "rationale": "Standard retail",
+                        "finding_ids": [by_topic["distribution"]],
+                    },
                     "summary": "Strong market entry fit.",
                 }
             )

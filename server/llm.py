@@ -1,14 +1,14 @@
+import logging
+import os
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-import logging
-import os
-import time
+from typing import Any
 
 import httpx
 from groq import Groq
-
 from server.telemetry import TelemetryTracker, extract_usage, get_current_tracker
 
 logger = logging.getLogger(__name__)
@@ -228,7 +228,7 @@ def is_retryable_llm_error(exc: BaseException) -> bool:
 
 
 def call_chat_completion(
-    client: object,
+    client: Any,
     *,
     stage: str | None = None,
     max_retries: int | None = None,
@@ -245,9 +245,7 @@ def call_chat_completion(
 
     resolved_retries = get_llm_max_retries() if max_retries is None else max(0, max_retries)
     resolved_base = (
-        get_llm_retry_base_seconds()
-        if retry_base_seconds is None
-        else max(0.0, retry_base_seconds)
+        get_llm_retry_base_seconds() if retry_base_seconds is None else max(0.0, retry_base_seconds)
     )
     resolved_fallback = (
         get_fallback_model(primary_str)

@@ -72,9 +72,7 @@ export function AuthForm({ onAuthenticated, notice = null }) {
     <section className="card auth-card" aria-label="Authentication">
       <div className="auth-header">
         <div>
-          <h2>
-            {mode === "register" ? "Create Your Account" : "Sign In to Terravyn"}
-          </h2>
+          <h2>{mode === "register" ? "Create Your Account" : "Sign In to Terravyn"}</h2>
           <p className="muted-text">
             {mode === "register"
               ? "Each account keeps its own private market-entry analyses and approval history."
@@ -150,13 +148,9 @@ export function AuthForm({ onAuthenticated, notice = null }) {
           <input
             id="auth-password"
             type="password"
-            autoComplete={
-              mode === "register" ? "new-password" : "current-password"
-            }
+            autoComplete={mode === "register" ? "new-password" : "current-password"}
             placeholder={
-              mode === "register"
-                ? "At least 8 characters"
-                : "Enter your password"
+              mode === "register" ? "At least 8 characters" : "Enter your password"
             }
             value={password}
             onChange={(event) => setPassword(event.target.value)}

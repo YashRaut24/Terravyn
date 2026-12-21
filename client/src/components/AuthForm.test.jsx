@@ -21,18 +21,14 @@ describe("AuthForm", () => {
     await user.clear(screen.getByLabelText("Email"));
     await user.type(screen.getByLabelText("Email"), "alex@terravyn.test");
     await user.click(screen.getByRole("button", { name: "Sign In" }));
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Please enter your password."
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Please enter your password.");
     expect(loginSpy).not.toHaveBeenCalled();
   });
 
   it("submits login and invokes onAuthenticated on success", async () => {
     const user = userEvent.setup();
     const authPayload = { token: "tok-1", user: makeUser() };
-    const loginSpy = vi
-      .spyOn(api, "loginUser")
-      .mockResolvedValueOnce(authPayload);
+    const loginSpy = vi.spyOn(api, "loginUser").mockResolvedValueOnce(authPayload);
     const onAuthenticated = vi.fn();
 
     render(<AuthForm onAuthenticated={onAuthenticated} notice="Session expired." />);

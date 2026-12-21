@@ -1,0 +1,68 @@
+services:
+  - type: web
+    name: terravyn-api
+    runtime: docker
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /health/ready
+    autoDeploy: false
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: WORKER_MODE
+        value: external
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: SECURITY_HSTS_ENABLED
+        value: "true"
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB_NAME
+        value: terravyn_prod
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: llama-3.3-70b-versatile
+      - key: GROQ_FALLBACK_MODEL
+        value: llama-3.1-8b-instant
+      - key: SEARCH_API_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: SENTRY_ENVIRONMENT
+        value: production
+
+  - type: worker
+    name: terravyn-worker
+    runtime: docker
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: .
+    dockerCommand: python -m server.worker
+    plan: starter
+    autoDeploy: false
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: WORKER_MODE
+        value: external
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB_NAME
+        value: terravyn_prod
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: llama-3.3-70b-versatile
+      - key: GROQ_FALLBACK_MODEL
+        value: llama-3.1-8b-instant
+      - key: SEARCH_API_KEY
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      - key: SENTRY_ENVIRONMENT
+        value: production

@@ -1,14 +1,13 @@
-from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import os
 import secrets
 import threading
+from datetime import UTC, datetime, timedelta
 
 from fastapi import Depends, HTTPException, Request, Response, status
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
-
 from server.db import SESSIONS_COLLECTION, USERS_COLLECTION, get_database
 from server.schemas import RegisterRequest, UserPublic, UserRecord
 
@@ -94,20 +93,16 @@ def _deserialize_user(doc: dict[str, object]) -> UserRecord:
 def _parse_expiry(raw_expiry: object) -> datetime | None:
     if isinstance(raw_expiry, datetime):
         return (
-            raw_expiry.replace(tzinfo=timezone.utc)
+            raw_expiry.replace(tzinfo=UTC)
             if raw_expiry.tzinfo is None
-            else raw_expiry.astimezone(timezone.utc)
+            else raw_expiry.astimezone(UTC)
         )
     if isinstance(raw_expiry, str):
         try:
             parsed = datetime.fromisoformat(raw_expiry)
         except ValueError:
             return None
-        return (
-            parsed.replace(tzinfo=timezone.utc)
-            if parsed.tzinfo is None
-            else parsed.astimezone(timezone.utc)
-        )
+        return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
     return None
 
 
@@ -147,7 +142,7 @@ def authenticate_user(db: Database, email: str, password: str) -> UserPublic | N
 def create_session(db: Database, user_id: str) -> str:
     """Create and persist a new opaque bearer session token for a user."""
     raw_token = secrets.token_urlsafe(32)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expires_at = now + timedelta(hours=get_session_ttl_hours())
     db[SESSIONS_COLLECTION].insert_one(
         {
@@ -172,7 +167,7 @@ def get_user_for_token(db: Database, raw_token: str) -> UserPublic | None:
         return None
 
     expires_at = _parse_expiry(session_doc.get("expires_at"))
-    if expires_at is None or expires_at <= datetime.now(timezone.utc):
+    if expires_at is None or expires_at <= datetime.now(UTC):
         db[SESSIONS_COLLECTION].delete_one({"token_hash": token_hash})
         return None
 
@@ -187,9 +182,7 @@ def revoke_session(db: Database, raw_token: str) -> bool:
     stripped = raw_token.strip()
     if not stripped:
         return False
-    result = db[SESSIONS_COLLECTION].delete_one(
-        {"token_hash": hash_session_token(stripped)}
-    )
+    result = db[SESSIONS_COLLECTION].delete_one({"token_hash": hash_session_token(stripped)})
     return bool(getattr(result, "deleted_count", 0) > 0)
 
 

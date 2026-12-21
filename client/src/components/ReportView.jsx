@@ -68,13 +68,9 @@ function ClaimItem({ claim, finding }) {
                 Source: {formatSourceLabel(safeUrl)} ↗
               </a>
             ) : finding.source_url ? (
-              <span className="source-text">
-                Source: Invalid URL omitted
-              </span>
+              <span className="source-text">Source: Invalid URL omitted</span>
             ) : (
-              <span className="source-text">
-                Source: Tool evidence (no URL)
-              </span>
+              <span className="source-text">Source: Tool evidence (no URL)</span>
             )}
             <span className="source-evidence" title={finding.evidence}>
               — {finding.evidence}
@@ -116,8 +112,7 @@ export function ReportView({ analysis }) {
   }, [report, findingsById]);
 
   if (!report) {
-    const isRunning =
-      analysis.status === "pending" || analysis.status === "running";
+    const isRunning = analysis.status === "pending" || analysis.status === "running";
     const isFailed = analysis.status === "failed";
     return (
       <section className="card" aria-label="Market-entry report">

@@ -1,6 +1,5 @@
 from fastapi import HTTPException, Request, status
 from pymongo.database import Database
-
 from server.repositories.analyses import load_analysis
 from server.schemas import Analysis, UserPublic
 from server.services.event_broker import AnalysisEventBroker

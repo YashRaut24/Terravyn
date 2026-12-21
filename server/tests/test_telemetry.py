@@ -1,11 +1,10 @@
-from datetime import datetime, timezone
 import os
-from types import SimpleNamespace
 import unittest
+from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
-
 from server.agent import run_analysis
 from server.db import get_database, save_analysis
 from server.main import app
@@ -103,7 +102,9 @@ class TelemetryTests(unittest.TestCase):
                 return make_msg(plan_json)
             if "Topic Weights" in user_prompt:
                 findings_raw = user_prompt.split("Findings:\n", 1)[1].split("\n\nOpen Gaps:", 1)[0]
-                by_topic = {f["topic"]: f["id"] for f in json.loads(unwrap_untrusted_evidence(findings_raw))}
+                by_topic = {
+                    f["topic"]: f["id"] for f in json.loads(unwrap_untrusted_evidence(findings_raw))
+                }
                 return make_msg(
                     json.dumps(
                         {
@@ -116,7 +117,9 @@ class TelemetryTests(unittest.TestCase):
             if "Region Research & Scores:" in user_prompt:
                 region_data = json.loads(
                     unwrap_untrusted_evidence(
-                        user_prompt.split("Region Research & Scores:\n", 1)[1].split("\n\nReturn only valid JSON", 1)[0]
+                        user_prompt.split("Region Research & Scores:\n", 1)[1].split(
+                            "\n\nReturn only valid JSON", 1
+                        )[0]
                     )
                 )
                 f_id = region_data[0]["findings"][0]["id"]
@@ -125,12 +128,24 @@ class TelemetryTests(unittest.TestCase):
                         {
                             "executive_summary": "Enter North America.",
                             "recommended_region": "North America",
-                            "key_claims": [{"statement": "Strong demand", "finding_id": f_id, "confidence": "high"}],
+                            "key_claims": [
+                                {
+                                    "statement": "Strong demand",
+                                    "finding_id": f_id,
+                                    "confidence": "high",
+                                }
+                            ],
                             "region_plans": [
                                 {
                                     "region": "North America",
                                     "recommendation": "Launch now",
-                                    "claims": [{"statement": "Strong demand", "finding_id": f_id, "confidence": "high"}],
+                                    "claims": [
+                                        {
+                                            "statement": "Strong demand",
+                                            "finding_id": f_id,
+                                            "confidence": "high",
+                                        }
+                                    ],
                                     "next_steps": ["Partner with resellers"],
                                 }
                             ],

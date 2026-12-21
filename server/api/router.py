@@ -1,5 +1,4 @@
 from fastapi import APIRouter
-
 from server.api.analyses import router as analyses_router
 from server.api.auth import router as auth_router
 

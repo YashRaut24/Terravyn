@@ -1,13 +1,12 @@
-from datetime import datetime, timedelta, timezone
 import json
 import os
-from types import SimpleNamespace
 import unittest
+from datetime import UTC, datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from fastapi.testclient import TestClient
-
 import server.db as db_module
+from fastapi.testclient import TestClient
 from server.db import (
     ANALYSES_COLLECTION,
     ANALYSIS_EVENT_COUNTERS_COLLECTION,
@@ -27,9 +26,9 @@ from server.db import (
     save_stream_event,
     save_trace_event,
 )
-from server.queue import enqueue_analysis_job
 from server.main import app
 from server.prompts import unwrap_untrusted_evidence
+from server.queue import enqueue_analysis_job
 from server.routes import AnalysisEventBroker, execute_analysis
 from server.schemas import AgentState, Analysis, Finding, TraceEvent
 from server.tests.test_analysis_routes import FakeDatabase, create_test_auth
@@ -127,7 +126,10 @@ class DatabasePersistenceTests(unittest.TestCase):
         self.assertEqual([e.seq for e in loaded.trace], list(range(1, 13)))
         self.assertEqual(loaded.agent_states["North America"].findings[0].id, "f-1")
 
-        with patch("server.repositories.analyses.load_traces", side_effect=AssertionError("Unexpected trace query")):
+        with patch(
+            "server.repositories.analyses.load_traces",
+            side_effect=AssertionError("Unexpected trace query"),
+        ):
             listed = list_analyses_from_db(self.db)
             self.assertEqual(len(listed), 1)
             self.assertEqual(listed[0].trace, [])
@@ -321,7 +323,7 @@ class DatabasePersistenceTests(unittest.TestCase):
             self.assertIsNone(mongo_repo._client)
 
     def test_retention_policy_sets_ttl_and_purges_only_expired_terminal_runs(self):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         old_approved = Analysis(
             id="expired-approved",
             owner_id=self.user.id,
@@ -493,7 +495,9 @@ class DatabasePersistenceTests(unittest.TestCase):
 
         run_analysis_mock.side_effect = fake_run
 
-        with patch("server.services.analysis_runner.load_analysis", wraps=load_analysis) as load_spy:
+        with patch(
+            "server.services.analysis_runner.load_analysis", wraps=load_analysis
+        ) as load_spy:
             execute_analysis(analysis.id, self.db, self.broker)
 
         self.assertEqual(observed, [False, True])

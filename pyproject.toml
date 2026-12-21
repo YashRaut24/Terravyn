@@ -25,7 +25,53 @@ dev = [
     "coverage>=7.6.0",
     "pip-audit>=2.7.0",
 ]
+observability = [
+    "sentry-sdk[fastapi]>=2.0.0,<3.0.0",
+]
 
 [tool.setuptools.packages.find]
 include = ["server*", "eval*"]
 exclude = ["server.tests*"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["server", "eval"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = [
+    "E501",  # long strings/prompts handled by readability rather than hard wrap
+    "B008",  # FastAPI uses Depends()/Query()/Body() in function defaults
+]
+
+[tool.ruff.lint.per-file-ignores]
+"server/tests/**" = ["F401"]
+"server/db.py" = ["F401"]
+"server/routes.py" = ["F401"]
+"server/auth_routes.py" = ["F401"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.12"
+explicit_package_bases = true
+files = ["server", "eval"]
+exclude = ["^server/tests/"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+check_untyped_defs = true
+disallow_untyped_defs = false
+pretty = true
+
+[tool.coverage.run]
+source = ["server"]
+omit = ["server/tests/*"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+fail_under = 80

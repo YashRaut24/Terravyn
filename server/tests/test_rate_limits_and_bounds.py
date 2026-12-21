@@ -4,7 +4,6 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-
 from server.db import RATE_LIMITS_COLLECTION, ensure_indexes, save_analysis
 from server.main import app
 from server.rate_limit import (
@@ -108,7 +107,10 @@ class RateLimitsAndBoundsTests(unittest.TestCase):
             "RATE_LIMIT_CREATE_IP": "3",
         },
     )
-    @patch("server.services.analysis_runner.run_analysis", side_effect=lambda analysis, on_progress=None: analysis)
+    @patch(
+        "server.services.analysis_runner.run_analysis",
+        side_effect=lambda analysis, on_progress=None: analysis,
+    )
     def test_create_analysis_rate_limits_per_user_and_per_ip_with_window_reset(
         self,
         _run_analysis_mock,

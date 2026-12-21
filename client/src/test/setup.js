@@ -29,9 +29,7 @@ export class MockEventSource {
 
   emit(type, data) {
     const event =
-      typeof data === "string"
-        ? { type, data }
-        : { type, data: JSON.stringify(data) };
+      typeof data === "string" ? { type, data } : { type, data: JSON.stringify(data) };
     for (const listener of this.listeners.get(type) ?? []) {
       listener(event);
     }

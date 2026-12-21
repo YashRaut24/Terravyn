@@ -16,9 +16,7 @@ from server.scoring import TOPIC_WEIGHTS, calculate_weighted_score
 def _completion(payload: dict[str, object]) -> SimpleNamespace:
     return SimpleNamespace(
         choices=[
-            SimpleNamespace(
-                message=SimpleNamespace(content=json.dumps(payload), tool_calls=None)
-            )
+            SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload), tool_calls=None))
         ]
     )
 
@@ -325,12 +323,16 @@ class MultiRegionComparisonTests(unittest.TestCase):
                         "evidence": f"{region_label} {topic} evidence",
                         "source_url": f"https://example.com/{region_label.lower().replace(' ', '-')}/{topic}",
                         "confidence": "high" if is_eu else "medium",
-                        "open_gaps": [] if is_eu or topic != "distribution" else ["3PL quotes pending"],
+                        "open_gaps": []
+                        if is_eu or topic != "distribution"
+                        else ["3PL quotes pending"],
                     }
                 )
 
             if "Topic Weights" in last_content:
-                findings_section = last_content.split("Findings:\n", 1)[1].split("\n\nOpen Gaps:", 1)[0]
+                findings_section = last_content.split("Findings:\n", 1)[1].split(
+                    "\n\nOpen Gaps:", 1
+                )[0]
                 recorded = json.loads(unwrap_untrusted_evidence(findings_section))
                 by_topic = {item["topic"]: item["id"] for item in recorded}
                 is_eu = '"region": "Western Europe"' in last_content
@@ -473,9 +475,7 @@ class MultiRegionComparisonTests(unittest.TestCase):
                     with concurrency_lock:
                         active_regions -= 1
 
-                region_label = next(
-                    r for r in regions if f'"region": "{r}"' in last_content
-                )
+                region_label = next(r for r in regions if f'"region": "{r}"' in last_content)
                 topic = next(
                     line.split("Topic: ", 1)[1].strip()
                     for line in last_content.splitlines()
@@ -533,7 +533,9 @@ class MultiRegionComparisonTests(unittest.TestCase):
 
         progress_seqs: list[int] = []
 
-        def on_progress(_event: str, analysis_snapshot: Analysis, payload: dict[str, object]) -> None:
+        def on_progress(
+            _event: str, analysis_snapshot: Analysis, payload: dict[str, object]
+        ) -> None:
             # Verify serialization under active concurrent workers never throws or skips seqs.
             analysis_snapshot.model_dump(mode="json")
             if isinstance(payload.get("seq"), int):

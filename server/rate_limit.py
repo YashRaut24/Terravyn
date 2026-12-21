@@ -1,18 +1,17 @@
-from collections import deque
-from collections.abc import Callable
-from datetime import datetime, timezone
 import hashlib
 import math
 import os
 import threading
 import time
+from collections import deque
+from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Protocol
 
 from fastapi import Depends, HTTPException, Request, status
 from pymongo import ReturnDocument
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
-
 from server.auth import get_current_user
 from server.db import RATE_LIMITS_COLLECTION
 from server.schemas import UserPublic
@@ -104,9 +103,7 @@ class SlidingWindowRateLimiter:
     def evict_expired(self, now: float | None = None) -> int:
         """Remove all buckets whose timestamps have fallen outside their window."""
         with self._lock:
-            return self._evict_expired_locked(
-                self._clock() if now is None else now
-            )
+            return self._evict_expired_locked(self._clock() if now is None else now)
 
     def _evict_expired_locked(self, now: float) -> int:
         evicted = 0
@@ -201,18 +198,14 @@ class MongoSlidingWindowRateLimiter:
         retry_after = max(1, math.ceil(window_seconds - elapsed_in_window))
         expires_at = datetime.fromtimestamp(
             (window_slot + 2) * window_seconds,
-            tz=timezone.utc,
+            tz=UTC,
         )
 
         # Preflight check across all buckets before incrementing any counter.
         prev_counts: dict[str, int] = {}
         for key, limit in checks:
-            prev_doc = self._collection.find_one(
-                {"bucket_key": f"{key}:{window_slot - 1}"}
-            )
-            curr_doc = self._collection.find_one(
-                {"bucket_key": f"{key}:{window_slot}"}
-            )
+            prev_doc = self._collection.find_one({"bucket_key": f"{key}:{window_slot - 1}"})
+            curr_doc = self._collection.find_one({"bucket_key": f"{key}:{window_slot}"})
             prev_count = max(0, int((prev_doc or {}).get("count", 0)))
             curr_count = max(0, int((curr_doc or {}).get("count", 0)))
             prev_counts[key] = prev_count
@@ -242,9 +235,7 @@ def get_rate_limiter(request: Request) -> RateLimiter:
     if limiter is None:
         db = getattr(request.app.state, "database", None)
         limiter = (
-            MongoSlidingWindowRateLimiter(db)
-            if db is not None
-            else SlidingWindowRateLimiter()
+            MongoSlidingWindowRateLimiter(db) if db is not None else SlidingWindowRateLimiter()
         )
         request.app.state.rate_limiter = limiter
     return limiter
@@ -281,8 +272,7 @@ def _enforce_rate_limit(
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=(
-                f"Rate limit exceeded for {label}. "
-                f"Please wait {retry_after} seconds and try again."
+                f"Rate limit exceeded for {label}. Please wait {retry_after} seconds and try again."
             ),
             headers={"Retry-After": str(retry_after)},
         )
@@ -343,10 +333,7 @@ def _enforce_auth_rate_limit(
     if not allowed:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=(
-                f"Too many {label} attempts. "
-                f"Please wait {retry_after} seconds and try again."
-            ),
+            detail=(f"Too many {label} attempts. Please wait {retry_after} seconds and try again."),
             headers={"Retry-After": str(retry_after)},
         )
 

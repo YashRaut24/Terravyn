@@ -3,7 +3,6 @@ import unittest
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-
 from server.agent import AnalysisCancelledError, run_analysis
 from server.db import (
     ANALYSIS_JOBS_COLLECTION,
@@ -103,9 +102,7 @@ class HitlLifecycleTests(unittest.TestCase):
         self.assertEqual(body["error_code"], "USER_CANCELLED")
         self.assertEqual(body["trace"][-1]["stage"], "user_cancelled")
 
-        job = self.db[ANALYSIS_JOBS_COLLECTION].find_one(
-            {"analysis_id": "cancel-active-1"}
-        )
+        job = self.db[ANALYSIS_JOBS_COLLECTION].find_one({"analysis_id": "cancel-active-1"})
         self.assertEqual(job["last_error_code"], "USER_CANCELLED")
         self.assertEqual(job["status"], "failed")
 
@@ -184,9 +181,7 @@ class HitlLifecycleTests(unittest.TestCase):
         persisted = load_analysis(self.db, "rerun-1")
         self.assertEqual(persisted.status, "awaiting_approval")
         self.assertIsNone(persisted.rejection_reason)
-        self.assertTrue(
-            any(e.stage == "user_rerun_requested" for e in persisted.trace)
-        )
+        self.assertTrue(any(e.stage == "user_rerun_requested" for e in persisted.trace))
 
     def test_delete_analysis_cascades_and_blocks_active_or_unauthorized_deletes(self):
         active = Analysis(

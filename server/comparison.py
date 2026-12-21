@@ -10,6 +10,7 @@ from server.scoring import TOPIC_WEIGHTS
 
 def rank_regions(analysis: Analysis) -> list[str]:
     """Return requested regions ordered from strongest to weakest score."""
+
     def sort_key(region: str) -> tuple[float, int, int, int]:
         score = analysis.region_scores.get(region)
         state = analysis.agent_states.get(region)
@@ -50,9 +51,7 @@ def compare_regions(analysis: Analysis) -> RegionComparison:
         score = analysis.region_scores.get(region)
         topic_scores: dict[Topic, float] = {
             topic: (
-                score.topic_scores[topic].score
-                if score and topic in score.topic_scores
-                else 0.0
+                score.topic_scores[topic].score if score and topic in score.topic_scores else 0.0
             )
             for topic in TOPIC_WEIGHTS
         }
@@ -69,20 +68,14 @@ def compare_regions(analysis: Analysis) -> RegionComparison:
             )
         )
 
-    has_evidence = any(
-        row.overall_score > 0.0 or row.finding_count > 0 for row in rows
-    )
+    has_evidence = any(row.overall_score > 0.0 or row.finding_count > 0 for row in rows)
     recommended_region = rows[0].region if has_evidence else None
     runner_up_region = rows[1].region if len(rows) >= 2 else None
     score_spread = (
-        round(rows[0].overall_score - rows[-1].overall_score, 2)
-        if len(rows) >= 2
-        else 0.0
+        round(rows[0].overall_score - rows[-1].overall_score, 2) if len(rows) >= 2 else 0.0
     )
     leader_margin = (
-        round(rows[0].overall_score - rows[1].overall_score, 2)
-        if len(rows) >= 2
-        else 0.0
+        round(rows[0].overall_score - rows[1].overall_score, 2) if len(rows) >= 2 else 0.0
     )
 
     topic_leaders: dict[Topic, TopicLeader] = {}
@@ -94,11 +87,7 @@ def compare_regions(analysis: Analysis) -> RegionComparison:
         top_score = ordered[0].topic_scores[topic]
         leader_region = ordered[0].region if top_score > 0.0 else None
         topic_runner_up = ordered[1].region if len(ordered) >= 2 else None
-        margin = (
-            round(top_score - ordered[1].topic_scores[topic], 2)
-            if len(ordered) >= 2
-            else 0.0
-        )
+        margin = round(top_score - ordered[1].topic_scores[topic], 2) if len(ordered) >= 2 else 0.0
         topic_leaders[topic] = TopicLeader(
             topic=topic,
             leader_region=leader_region,

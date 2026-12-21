@@ -45,8 +45,7 @@ export function ApprovalPanel({ analysis, onApproved, onDeleted }) {
     analysis.comparison?.recommended_region,
   ]);
 
-  const isActive =
-    analysis.status === "pending" || analysis.status === "running";
+  const isActive = analysis.status === "pending" || analysis.status === "running";
 
   async function handleApprove() {
     setError(null);
@@ -144,9 +143,7 @@ export function ApprovalPanel({ analysis, onApproved, onDeleted }) {
     >
       <div className="approval-header">
         <div>
-          <span className={`badge badge--${analysis.status}`}>
-            {analysis.status}
-          </span>
+          <span className={`badge badge--${analysis.status}`}>{analysis.status}</span>
           <h2>
             {isActive
               ? "Research In Progress"
@@ -161,8 +158,7 @@ export function ApprovalPanel({ analysis, onApproved, onDeleted }) {
                       : "Review & Approve Market-Entry Plan"}
           </h2>
           <p className="muted-text">
-            {isActive &&
-              "Live agent tasks are running across your target regions."}
+            {isActive && "Live agent tasks are running across your target regions."}
             {analysis.status === "awaiting_approval" &&
               "Research, scoring, and grounded report are complete. Approve, reject, or re-run with feedback."}
             {analysis.status === "approved" &&
@@ -184,8 +180,7 @@ export function ApprovalPanel({ analysis, onApproved, onDeleted }) {
             {analysis.status === "cancelled" &&
               "This analysis was cancelled before completion. Re-run with feedback or delete it."}
             {analysis.status === "failed" &&
-              (analysis.error ||
-                "An unexpected error stopped the research run.")}
+              (analysis.error || "An unexpected error stopped the research run.")}
           </p>
         </div>
 
@@ -338,9 +333,7 @@ export function ApprovalPanel({ analysis, onApproved, onDeleted }) {
               className="btn-primary"
               disabled={submitting !== null || !feedback.trim()}
             >
-              {submitting === "rerun"
-                ? "Starting Re-run..."
-                : "Launch Feedback Re-run"}
+              {submitting === "rerun" ? "Starting Re-run..." : "Launch Feedback Re-run"}
             </button>
           </div>
         </form>

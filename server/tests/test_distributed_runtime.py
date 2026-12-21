@@ -1,25 +1,24 @@
 import asyncio
-from datetime import datetime, timedelta, timezone
 import json
 import os
 import threading
 import time
-from types import SimpleNamespace
 import unittest
+from datetime import UTC, datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from fastapi.testclient import TestClient
 import httpx
-
+from fastapi.testclient import TestClient
 from server.agent import run_analysis
 from server.db import (
     ANALYSIS_EVENTS_COLLECTION,
     ANALYSIS_JOBS_COLLECTION,
     SEARCH_CACHE_COLLECTION,
     ensure_indexes,
-    load_analysis as real_load_analysis,
     save_analysis,
 )
+from server.db import load_analysis as real_load_analysis
 from server.main import app
 from server.queue import (
     AnalysisQueueWorker,
@@ -207,9 +206,7 @@ class DistributedRuntimeTests(unittest.TestCase):
         analysis_id = created.json()["id"]
         run_analysis_mock.assert_not_called()
 
-        stored_job = self.db[ANALYSIS_JOBS_COLLECTION].find_one(
-            {"analysis_id": analysis_id}
-        )
+        stored_job = self.db[ANALYSIS_JOBS_COLLECTION].find_one({"analysis_id": analysis_id})
         self.assertIsNotNone(stored_job)
         self.assertEqual(stored_job["status"], "queued")
 
@@ -228,9 +225,7 @@ class DistributedRuntimeTests(unittest.TestCase):
         self.assertFalse(worker2.run_once())
         run_analysis_mock.assert_called_once()
 
-        completed_job = self.db[ANALYSIS_JOBS_COLLECTION].find_one(
-            {"analysis_id": analysis_id}
-        )
+        completed_job = self.db[ANALYSIS_JOBS_COLLECTION].find_one({"analysis_id": analysis_id})
         self.assertEqual(completed_job["status"], "completed")
 
     def test_expired_worker_lease_allows_standby_worker_to_reclaim_job(self):
@@ -254,10 +249,8 @@ class DistributedRuntimeTests(unittest.TestCase):
         self.assertIsNone(claim_next_analysis_job(self.db, "live-worker", lease_seconds=60))
 
         # Expire the dead worker's lease.
-        expired_doc = self.db[ANALYSIS_JOBS_COLLECTION].find_one(
-            {"analysis_id": analysis.id}
-        )
-        expired_doc["lease_expires_at"] = datetime.now(timezone.utc) - timedelta(seconds=5)
+        expired_doc = self.db[ANALYSIS_JOBS_COLLECTION].find_one({"analysis_id": analysis.id})
+        expired_doc["lease_expires_at"] = datetime.now(UTC) - timedelta(seconds=5)
         self.db[ANALYSIS_JOBS_COLLECTION].replace_one(
             {"analysis_id": analysis.id},
             expired_doc,
@@ -452,12 +445,8 @@ class DistributedRuntimeTests(unittest.TestCase):
         score_region_mock.assert_called_once()
         self.assertEqual(score_region_mock.call_args.args[1].region, "Western Europe")
         self.assertEqual(len(resumed.agent_states["Western Europe"].findings), 4)
-        self.assertTrue(
-            any(event.stage == "analysis_resumed" for event in resumed.trace)
-        )
-        self.assertTrue(
-            any(event.stage == "region_resumed" for event in resumed.trace)
-        )
+        self.assertTrue(any(event.stage == "analysis_resumed" for event in resumed.trace))
+        self.assertTrue(any(event.stage == "region_resumed" for event in resumed.trace))
         # Existing trace seq=1 was preserved and subsequent events strictly increase.
         self.assertEqual(
             [event.seq for event in resumed.trace],

@@ -2,12 +2,11 @@ import json
 import os
 import threading
 import time
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
-
 from server.agent import run_analysis
 from server.main import app
 from server.prompts import unwrap_untrusted_evidence
@@ -47,11 +46,11 @@ def _parse_sse_with_ids(body: str) -> list[tuple[str | None, str, dict[str, obje
         data_raw = ""
         for line in chunk.splitlines():
             if line.startswith("id: "):
-                event_id = line[len("id: "):].strip()
+                event_id = line[len("id: ") :].strip()
             elif line.startswith("event: "):
-                event_name = line[len("event: "):].strip()
+                event_name = line[len("event: ") :].strip()
             elif line.startswith("data: "):
-                data_raw = line[len("data: "):].strip()
+                data_raw = line[len("data: ") :].strip()
         if data_raw:
             frames.append((event_id, event_name, json.loads(data_raw)))
     return frames
@@ -193,7 +192,13 @@ class LiveTraceStreamingTests(unittest.TestCase):
         router_factory.return_value.list_tools.return_value = []
         router_factory.return_value.dispatch.return_value = {
             "query": "bottle demand",
-            "results": [{"title": "Bottle Market", "snippet": "Growing", "url": "https://example.com/demand"}],
+            "results": [
+                {
+                    "title": "Bottle Market",
+                    "snippet": "Growing",
+                    "url": "https://example.com/demand",
+                }
+            ],
         }
 
         analysis = Analysis(
@@ -263,10 +268,28 @@ class LiveTraceStreamingTests(unittest.TestCase):
             regions=["North America"],
             status="awaiting_approval",
             trace=[
-                TraceEvent(seq=1, kind="plan", stage="research_plan", summary="Planned 4 questions."),
-                TraceEvent(seq=2, kind="action", stage="tool_call", region="North America", topic="demand", summary="Calling web_search."),
-                TraceEvent(seq=3, kind="observation", stage="tool_result", region="North America", topic="demand", summary="web_search returned evidence."),
-                TraceEvent(seq=4, kind="decision", stage="report_completed", summary="Completed report."),
+                TraceEvent(
+                    seq=1, kind="plan", stage="research_plan", summary="Planned 4 questions."
+                ),
+                TraceEvent(
+                    seq=2,
+                    kind="action",
+                    stage="tool_call",
+                    region="North America",
+                    topic="demand",
+                    summary="Calling web_search.",
+                ),
+                TraceEvent(
+                    seq=3,
+                    kind="observation",
+                    stage="tool_result",
+                    region="North America",
+                    topic="demand",
+                    summary="web_search returned evidence.",
+                ),
+                TraceEvent(
+                    seq=4, kind="decision", stage="report_completed", summary="Completed report."
+                ),
             ],
         )
         save_analysis(self.db, analysis)
@@ -342,7 +365,10 @@ class LiveTraceStreamingTests(unittest.TestCase):
             _completion(strong),
         ]
         router_factory.return_value.list_tools.return_value = []
-        router_factory.return_value.dispatch.return_value = {"query": "bottle demand", "results": []}
+        router_factory.return_value.dispatch.return_value = {
+            "query": "bottle demand",
+            "results": [],
+        }
         score_region_mock.return_value = RegionScore(
             region="North America",
             overall_score=75.0,
@@ -388,8 +414,7 @@ class LiveTraceStreamingTests(unittest.TestCase):
         self.assertEqual(len(emitted), len(result.trace))
         self.assertTrue(
             any(
-                item.kind == "decision" and item.stage == "retry_requested"
-                for item in result.trace
+                item.kind == "decision" and item.stage == "retry_requested" for item in result.trace
             )
         )
         self.assertTrue(

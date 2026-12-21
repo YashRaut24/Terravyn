@@ -1,11 +1,10 @@
 import json
 import os
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-
 from server.db import load_analysis, save_analysis
 from server.main import app
 from server.prompts import unwrap_untrusted_evidence
@@ -18,9 +17,7 @@ from server.tests.test_analysis_routes import FakeDatabase, create_test_auth
 def _completion(payload: dict[str, object]) -> SimpleNamespace:
     return SimpleNamespace(
         choices=[
-            SimpleNamespace(
-                message=SimpleNamespace(content=json.dumps(payload), tool_calls=None)
-            )
+            SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload), tool_calls=None))
         ]
     )
 
@@ -151,19 +148,51 @@ class WhatIfPricingTests(unittest.TestCase):
             if '"region": "North America"' in prompt:
                 return _completion(
                     {
-                        "demand": {"score": 60, "rationale": "Lower demand at premium", "finding_ids": ["f-na-1"]},
-                        "competitors": {"score": 65, "rationale": "Crowded premium", "finding_ids": ["f-na-1"]},
-                        "regulations": {"score": 70, "rationale": "Unchanged", "finding_ids": ["f-na-1"]},
-                        "distribution": {"score": 65, "rationale": "Fewer channels", "finding_ids": ["f-na-1"]},
+                        "demand": {
+                            "score": 60,
+                            "rationale": "Lower demand at premium",
+                            "finding_ids": ["f-na-1"],
+                        },
+                        "competitors": {
+                            "score": 65,
+                            "rationale": "Crowded premium",
+                            "finding_ids": ["f-na-1"],
+                        },
+                        "regulations": {
+                            "score": 70,
+                            "rationale": "Unchanged",
+                            "finding_ids": ["f-na-1"],
+                        },
+                        "distribution": {
+                            "score": 65,
+                            "rationale": "Fewer channels",
+                            "finding_ids": ["f-na-1"],
+                        },
                         "summary": "NA drops at premium pricing.",
                     }
                 )
             return _completion(
                 {
-                    "demand": {"score": 92, "rationale": "Strong premium appetite", "finding_ids": ["f-eu-1"]},
-                    "competitors": {"score": 84, "rationale": "Clear niche", "finding_ids": ["f-eu-1"]},
-                    "regulations": {"score": 85, "rationale": "Compliant", "finding_ids": ["f-eu-1"]},
-                    "distribution": {"score": 88, "rationale": "Specialty retail fit", "finding_ids": ["f-eu-1"]},
+                    "demand": {
+                        "score": 92,
+                        "rationale": "Strong premium appetite",
+                        "finding_ids": ["f-eu-1"],
+                    },
+                    "competitors": {
+                        "score": 84,
+                        "rationale": "Clear niche",
+                        "finding_ids": ["f-eu-1"],
+                    },
+                    "regulations": {
+                        "score": 85,
+                        "rationale": "Compliant",
+                        "finding_ids": ["f-eu-1"],
+                    },
+                    "distribution": {
+                        "score": 88,
+                        "rationale": "Specialty retail fit",
+                        "finding_ids": ["f-eu-1"],
+                    },
                     "summary": "EU thrives at premium pricing.",
                 }
             )
@@ -237,9 +266,21 @@ class WhatIfPricingTests(unittest.TestCase):
             return _completion(
                 {
                     "demand": {"score": score, "rationale": "Demand", "finding_ids": [fid]},
-                    "competitors": {"score": score, "rationale": "Competitors", "finding_ids": [fid]},
-                    "regulations": {"score": score, "rationale": "Regulations", "finding_ids": [fid]},
-                    "distribution": {"score": score, "rationale": "Distribution", "finding_ids": [fid]},
+                    "competitors": {
+                        "score": score,
+                        "rationale": "Competitors",
+                        "finding_ids": [fid],
+                    },
+                    "regulations": {
+                        "score": score,
+                        "rationale": "Regulations",
+                        "finding_ids": [fid],
+                    },
+                    "distribution": {
+                        "score": score,
+                        "rationale": "Distribution",
+                        "finding_ids": [fid],
+                    },
                     "summary": "Rescored summary",
                 }
             )
@@ -348,9 +389,21 @@ class WhatIfPricingTests(unittest.TestCase):
             return _completion(
                 {
                     "demand": {"score": score, "rationale": "Demand", "finding_ids": [demand_fid]},
-                    "competitors": {"score": score, "rationale": "Enterprise competitors", "finding_ids": [by_topic["competitors"]]},
-                    "regulations": {"score": score, "rationale": "Regulations", "finding_ids": [demand_fid]},
-                    "distribution": {"score": score, "rationale": "Enterprise channels", "finding_ids": [by_topic["distribution"]]},
+                    "competitors": {
+                        "score": score,
+                        "rationale": "Enterprise competitors",
+                        "finding_ids": [by_topic["competitors"]],
+                    },
+                    "regulations": {
+                        "score": score,
+                        "rationale": "Regulations",
+                        "finding_ids": [demand_fid],
+                    },
+                    "distribution": {
+                        "score": score,
+                        "rationale": "Enterprise channels",
+                        "finding_ids": [by_topic["distribution"]],
+                    },
                     "summary": "Rescored with enterprise price-band research.",
                 }
             )

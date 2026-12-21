@@ -1,10 +1,9 @@
 import os
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import httpx
-
 from server.llm import (
     AnalysisBudget,
     BudgetExceededError,
@@ -107,9 +106,7 @@ class LlmResilienceTests(unittest.TestCase):
                 sleep_fn=sleeps.append,
             )
 
-        models_called = [
-            c.kwargs["model"] for c in client.chat.completions.create.call_args_list
-        ]
+        models_called = [c.kwargs["model"] for c in client.chat.completions.create.call_args_list]
         self.assertEqual(models_called, ["primary-model", "primary-model", "fallback-model"])
         self.assertEqual(sleeps, [0.25])
         self.assertIn("fallback-model", tracker.snapshot().model_usage)
@@ -160,7 +157,9 @@ class LlmResilienceTests(unittest.TestCase):
 
         # Cost cap
         cost_tracker = TelemetryTracker()
-        cost_tracker.record_llm_call("llama-3.3-70b-versatile", 1_000_000, 1_000_000, 2_000_000, 10.0)
+        cost_tracker.record_llm_call(
+            "llama-3.3-70b-versatile", 1_000_000, 1_000_000, 2_000_000, 10.0
+        )
         cost_budget = AnalysisBudget(
             max_duration_seconds=0.0,
             max_tokens=0,

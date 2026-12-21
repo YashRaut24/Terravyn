@@ -101,10 +101,9 @@ export function WhatIfPricing({ analysis, onAnalysisSaved }) {
         <div>
           <h2>What-If Pricing Simulator</h2>
           <p className="muted-text">
-            Test shifting the price band from{" "}
-            <strong>{analysis.price_band}</strong>: re-research price-tier
-            competitors and channels, re-score regions, regenerate the grounded
-            report, and optionally save to the analysis.
+            Test shifting the price band from <strong>{analysis.price_band}</strong>:
+            re-research price-tier competitors and channels, re-score regions,
+            regenerate the grounded report, and optionally save to the analysis.
           </p>
         </div>
         {result && (
@@ -214,8 +213,8 @@ export function WhatIfPricing({ analysis, onAnalysisSaved }) {
         <div className="what-if-results">
           <div className="what-if-summary">
             <span>
-              Baseline: <strong>{result.baseline_price_band}</strong> →{" "}
-              What-If: <strong>{result.what_if_price_band}</strong>
+              Baseline: <strong>{result.baseline_price_band}</strong> → What-If:{" "}
+              <strong>{result.what_if_price_band}</strong>
               {result.new_findings_count > 0 &&
                 ` · +${result.new_findings_count} new findings`}
               {result.saved && " · Saved to analysis"}
@@ -252,10 +251,8 @@ export function WhatIfPricing({ analysis, onAnalysisSaved }) {
                       </strong>
                       <p className="muted-text">
                         {item.baseline_overall_score.toFixed(2)} →{" "}
-                        <strong>
-                          {item.what_if_score.overall_score.toFixed(2)}
-                        </strong>{" "}
-                        / 100
+                        <strong>{item.what_if_score.overall_score.toFixed(2)}</strong> /
+                        100
                       </p>
                     </div>
                     <span className={deltaClass(item.score_delta)}>
@@ -263,16 +260,12 @@ export function WhatIfPricing({ analysis, onAnalysisSaved }) {
                     </span>
                   </div>
 
-                  <p className="what-if-region-summary">
-                    {item.what_if_score.summary}
-                  </p>
+                  <p className="what-if-region-summary">{item.what_if_score.summary}</p>
 
                   <ul className="what-if-topic-list">
                     {TOPICS.map(({ key, label }) => {
-                      const nextTopic =
-                        item.what_if_score.topic_scores?.[key];
-                      const prevTopic =
-                        baselineScoreObj?.topic_scores?.[key];
+                      const nextTopic = item.what_if_score.topic_scores?.[key];
+                      const prevTopic = baselineScoreObj?.topic_scores?.[key];
                       if (!nextTopic) return null;
                       const topicDelta = prevTopic
                         ? Number((nextTopic.score - prevTopic.score).toFixed(1))

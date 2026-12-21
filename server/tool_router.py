@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from typing import TypeVar
 
 from pydantic import BaseModel
-
 from server.data_tools import (
     CheckRegulationsInput,
     GetCompetitorsInput,

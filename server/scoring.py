@@ -1,21 +1,15 @@
-from collections.abc import Callable, Mapping
-from concurrent.futures import ThreadPoolExecutor
 import contextvars
 import json
 import os
+from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from dotenv import load_dotenv
 from groq import Groq
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-
 from server.llm import create_groq_client
 from server.prompts import SYSTEM_PROMPT, build_scoring_prompt, wrap_untrusted_evidence
-from server.telemetry import (
-    TelemetryTracker,
-    telemetry_context,
-    tracked_chat_completion,
-)
 from server.schemas import (
     AgentState,
     Analysis,
@@ -27,6 +21,11 @@ from server.schemas import (
     TopicScore,
     WhatIfRegionResult,
     WhatIfResponse,
+)
+from server.telemetry import (
+    TelemetryTracker,
+    telemetry_context,
+    tracked_chat_completion,
 )
 from server.web_tools import WebSearchInput, web_search
 
@@ -98,14 +97,10 @@ def _validate_evaluation(
 
         unknown_ids = [fid for fid in item.finding_ids if fid not in valid_ids]
         if unknown_ids:
-            errors.append(
-                f"Topic {topic!r} cited unknown finding_ids: {unknown_ids}."
-            )
+            errors.append(f"Topic {topic!r} cited unknown finding_ids: {unknown_ids}.")
 
         expected_for_topic = topic_finding_ids[topic]
-        if expected_for_topic and not any(
-            fid in expected_for_topic for fid in item.finding_ids
-        ):
+        if expected_for_topic and not any(fid in expected_for_topic for fid in item.finding_ids):
             errors.append(
                 f"Topic {topic!r} has recorded findings and must cite at least "
                 f"one finding ID from {sorted(expected_for_topic)}."
@@ -145,17 +140,13 @@ def _resolve_groq_client(
     if client is None:
         api_key = os.getenv("GROQ_API_KEY")
         if not api_key:
-            raise RuntimeError(
-                "GROQ_API_KEY is missing from the repository-root .env file"
-            )
+            raise RuntimeError("GROQ_API_KEY is missing from the repository-root .env file")
         client = create_groq_client(api_key, client_cls=Groq)
 
     if model is None:
         model = os.getenv("GROQ_MODEL")
         if not model:
-            raise RuntimeError(
-                "GROQ_MODEL is missing from the repository-root .env file"
-            )
+            raise RuntimeError("GROQ_MODEL is missing from the repository-root .env file")
 
     return client, model
 
@@ -226,9 +217,7 @@ def score_region(
             )
 
     if evaluation is None:
-        raise ValueError(
-            f"Failed to produce valid region score for {state.region!r}: {last_error}"
-        )
+        raise ValueError(f"Failed to produce valid region score for {state.region!r}: {last_error}")
 
     raw_scores: dict[Topic, float] = {}
     topic_scores: dict[Topic, TopicScore] = {}
@@ -360,13 +349,10 @@ def simulate_what_if_pricing(
     from server.report import write_plan
 
     if not analysis.agent_states:
-        raise ValueError(
-            "Analysis has no researched region states to re-score."
-        )
+        raise ValueError("Analysis has no researched region states to re-score.")
 
     simulated_states: dict[str, AgentState] = {
-        region: state.model_copy(deep=True)
-        for region, state in analysis.agent_states.items()
+        region: state.model_copy(deep=True) for region, state in analysis.agent_states.items()
     }
     simulated_scores: dict[str, RegionScore] = {}
     simulated = analysis.model_copy(

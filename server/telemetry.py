@@ -1,9 +1,9 @@
-from collections.abc import Iterator
-from contextlib import contextmanager
-from contextvars import ContextVar
 import os
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from server.schemas import UsageMetrics
 
@@ -51,11 +51,7 @@ def get_model_pricing(model: str | None) -> tuple[float, float]:
         base = MODEL_PRICING_PER_1M_TOKENS[key]
     else:
         matched = next(
-            (
-                rates
-                for name, rates in MODEL_PRICING_PER_1M_TOKENS.items()
-                if name in key
-            ),
+            (rates for name, rates in MODEL_PRICING_PER_1M_TOKENS.items() if name in key),
             DEFAULT_MODEL_PRICING_PER_1M,
         )
         base = matched
@@ -176,9 +172,7 @@ class TelemetryTracker:
             )
             entry["calls"] = int(entry["calls"]) + 1
             entry["prompt_tokens"] = int(entry["prompt_tokens"]) + prompt_tokens
-            entry["completion_tokens"] = (
-                int(entry["completion_tokens"]) + completion_tokens
-            )
+            entry["completion_tokens"] = int(entry["completion_tokens"]) + completion_tokens
             entry["total_tokens"] = int(entry["total_tokens"]) + total_tokens
             entry["estimated_cost_usd"] = round(
                 float(entry["estimated_cost_usd"]) + call_cost,
@@ -208,9 +202,7 @@ class TelemetryTracker:
     def snapshot(self) -> UsageMetrics:
         with self._lock:
             end_perf = (
-                self._finished_perf
-                if self._finished_perf is not None
-                else time.perf_counter()
+                self._finished_perf if self._finished_perf is not None else time.perf_counter()
             )
             elapsed_ms = (end_perf - self._started_perf) * 1000.0
             return UsageMetrics(

@@ -1,7 +1,6 @@
 import unittest
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-
 from server.tool_router import ToolRouter, create_default_router
 
 
@@ -29,8 +28,7 @@ class ToolRouterTests(unittest.TestCase):
         )
         self.assertTrue(
             all(
-                definition["description"]
-                and "properties" in definition["parameters"]
+                definition["description"] and "properties" in definition["parameters"]
                 for definition in definitions
             )
         )

@@ -121,7 +121,8 @@ export function AnalysisForm({ onCreated }) {
       <div className="section-header">
         <h2>New Market-Entry Analysis</h2>
         <p className="muted-text">
-          Define your product, positioning, and target regions to launch evidence-backed research.
+          Define your product, positioning, and target regions to launch evidence-backed
+          research.
         </p>
       </div>
 
@@ -248,8 +249,8 @@ export function AnalysisForm({ onCreated }) {
 
       <div className="form-actions">
         <span className="muted-text">
-          {regions.length} / {MAX_REGIONS}{" "}
-          {regions.length === 1 ? "region" : "regions"} selected
+          {regions.length} / {MAX_REGIONS} {regions.length === 1 ? "region" : "regions"}{" "}
+          selected
         </span>
         <button type="submit" className="btn-primary" disabled={submitting}>
           {submitting ? "Starting Analysis..." : "Start Analysis"}

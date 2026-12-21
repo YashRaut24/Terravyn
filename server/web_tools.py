@@ -1,20 +1,19 @@
+import hashlib
+import os
+import threading
+import time
 from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
-import hashlib
-import os
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-import threading
-import time
 from typing import TYPE_CHECKING
 
 import httpx
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field
-
 from server.telemetry import get_current_tracker
 
 if TYPE_CHECKING:
@@ -62,20 +61,16 @@ def search_cache_context(db: "Database | None") -> Iterator[None]:
 def _normalize_expiry(raw_expiry: object) -> datetime | None:
     if isinstance(raw_expiry, datetime):
         return (
-            raw_expiry.replace(tzinfo=timezone.utc)
+            raw_expiry.replace(tzinfo=UTC)
             if raw_expiry.tzinfo is None
-            else raw_expiry.astimezone(timezone.utc)
+            else raw_expiry.astimezone(UTC)
         )
     if isinstance(raw_expiry, str):
         try:
             parsed = datetime.fromisoformat(raw_expiry)
         except ValueError:
             return None
-        return (
-            parsed.replace(tzinfo=timezone.utc)
-            if parsed.tzinfo is None
-            else parsed.astimezone(timezone.utc)
-        )
+        return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
     return None
 
 
@@ -92,9 +87,9 @@ class SearchCache:
         self._max_entries = max_entries
         self._shared_db_getter = shared_db_getter
         self._lock = threading.Lock()
-        self._entries: OrderedDict[
-            tuple[str, int], tuple[float, list[dict[str, object]]]
-        ] = OrderedDict()
+        self._entries: OrderedDict[tuple[str, int], tuple[float, list[dict[str, object]]]] = (
+            OrderedDict()
+        )
         self._hits = 0
         self._misses = 0
 
@@ -114,9 +109,7 @@ class SearchCache:
 
     @staticmethod
     def _make_shared_key(normalized_query: str, max_results: int) -> str:
-        digest = hashlib.sha256(
-            f"{normalized_query}\0{max_results}".encode("utf-8")
-        ).hexdigest()
+        digest = hashlib.sha256(f"{normalized_query}\0{max_results}".encode()).hexdigest()
         return digest
 
     def _active_shared_db(self) -> "Database | None":
@@ -148,12 +141,10 @@ class SearchCache:
         shared_db = self._active_shared_db()
         if shared_db is not None:
             shared_key = self._make_shared_key(key[0], key[1])
-            doc = shared_db[SEARCH_CACHE_COLLECTION].find_one(
-                {"cache_key": shared_key}
-            )
+            doc = shared_db[SEARCH_CACHE_COLLECTION].find_one({"cache_key": shared_key})
             if doc is not None:
                 expires_utc = _normalize_expiry(doc.get("expires_at"))
-                if expires_utc is not None and expires_utc > datetime.now(timezone.utc):
+                if expires_utc is not None and expires_utc > datetime.now(UTC):
                     results = deepcopy(list(doc.get("results", [])))
                     with self._lock:
                         self._entries[key] = (
@@ -192,7 +183,7 @@ class SearchCache:
         shared_db = self._active_shared_db()
         if shared_db is not None:
             shared_key = self._make_shared_key(key[0], key[1])
-            now_utc = datetime.now(timezone.utc)
+            now_utc = datetime.now(UTC)
             shared_db[SEARCH_CACHE_COLLECTION].replace_one(
                 {"cache_key": shared_key},
                 {
@@ -274,9 +265,7 @@ def web_search(arguments: WebSearchInput) -> dict[str, object]:
     """
     api_key = os.getenv("SEARCH_API_KEY")
     if not api_key:
-        raise RuntimeError(
-            "SEARCH_API_KEY is missing from the repository-root .env file"
-        )
+        raise RuntimeError("SEARCH_API_KEY is missing from the repository-root .env file")
 
     cache_enabled = _is_cache_enabled()
     if cache_enabled:

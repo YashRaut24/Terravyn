@@ -1,14 +1,13 @@
 import json
 import os
-from pathlib import Path
 import tomllib
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
-
 from server.db import (
     ANALYSIS_JOBS_COLLECTION,
     load_analysis,
@@ -16,7 +15,8 @@ from server.db import (
     save_analysis,
 )
 from server.main import app, parse_cors_origins
-from server.routes import AnalysisEventBroker, router as analyses_router
+from server.routes import AnalysisEventBroker
+from server.routes import router as analyses_router
 from server.schemas import Analysis
 from server.tests.test_analysis_routes import FakeDatabase
 
@@ -34,9 +34,7 @@ class DeploymentConfigTests(unittest.TestCase):
         app.state.event_broker = None
 
     def test_parse_cors_origins_strips_whitespace_and_trailing_slashes(self):
-        origins = parse_cors_origins(
-            " https://terravyn.vercel.app/ , http://localhost:5173/ , "
-        )
+        origins = parse_cors_origins(" https://terravyn.vercel.app/ , http://localhost:5173/ , ")
         self.assertEqual(
             origins,
             ["https://terravyn.vercel.app", "http://localhost:5173"],
@@ -124,9 +122,7 @@ class DeploymentConfigTests(unittest.TestCase):
         resumed = load_analysis(self.db, "stale-running")
         self.assertEqual(resumed.status, "pending")
         self.assertIsNone(resumed.error)
-        resumed_job = self.db[ANALYSIS_JOBS_COLLECTION].find_one(
-            {"analysis_id": "stale-running"}
-        )
+        resumed_job = self.db[ANALYSIS_JOBS_COLLECTION].find_one({"analysis_id": "stale-running"})
         self.assertIsNotNone(resumed_job)
         self.assertEqual(resumed_job["status"], "queued")
 
@@ -134,9 +130,7 @@ class DeploymentConfigTests(unittest.TestCase):
         self.assertEqual(exhausted.status, "failed")
         self.assertEqual(exhausted.error_code, "MAX_ATTEMPTS_EXCEEDED")
 
-        pending_job = self.db[ANALYSIS_JOBS_COLLECTION].find_one(
-            {"analysis_id": "still-pending"}
-        )
+        pending_job = self.db[ANALYSIS_JOBS_COLLECTION].find_one({"analysis_id": "still-pending"})
         self.assertIsNotNone(pending_job)
         self.assertEqual(pending_job["status"], "queued")
         self.assertEqual(
@@ -398,6 +392,36 @@ class DeploymentConfigTests(unittest.TestCase):
         self.assertIn("COPY server/services /app/server/services", dockerfile)
         self.assertIn("COPY server/repositories /app/server/repositories", dockerfile)
         self.assertIn("COPY server/data /app/server/data", dockerfile)
+
+    def test_sentry_observability_noops_cleanly_without_dsn(self):
+        from server.observability import capture_exception, init_sentry
+
+        with patch.dict(os.environ, {"SENTRY_DSN": ""}, clear=False):
+            self.assertFalse(init_sentry(service="api"))
+            # Should not raise when DSN is unset.
+            capture_exception(RuntimeError("ignored"), request_id="req-1")
+
+    def test_staging_prod_configs_manifests_and_runbooks_exist(self):
+        repo_root = Path(__file__).resolve().parent.parent.parent
+        for rel_path in (
+            ".env.staging.example",
+            ".env.production.example",
+            "docker-compose.prod.yml",
+            "render.yaml",
+            "client/vercel.json",
+            ".github/workflows/cd.yml",
+            "docs/operations/mongodb-atlas-backup-restore.md",
+            "docs/operations/deployment.md",
+        ):
+            self.assertTrue((repo_root / rel_path).is_file(), f"Missing {rel_path}")
+
+        render_yaml = (repo_root / "render.yaml").read_text(encoding="utf-8")
+        self.assertIn("terravyn-api", render_yaml)
+        self.assertIn("terravyn-worker", render_yaml)
+        self.assertIn("/health/ready", render_yaml)
+
+        vercel_cfg = json.loads((repo_root / "client" / "vercel.json").read_text(encoding="utf-8"))
+        self.assertEqual(vercel_cfg["rewrites"][0]["destination"], "/index.html")
 
 
 if __name__ == "__main__":

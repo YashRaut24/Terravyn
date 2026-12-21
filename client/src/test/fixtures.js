@@ -21,7 +21,11 @@ export function makeFinding(overrides = {}) {
   };
 }
 
-export function makeRegionScore(region = "North America", score = 82.5, overrides = {}) {
+export function makeRegionScore(
+  region = "North America",
+  score = 82.5,
+  overrides = {}
+) {
   const fId = `f-${region.toLowerCase().replace(/\s+/g, "-")}-demand`;
   return {
     region,
@@ -75,7 +79,8 @@ export function makeReport(overrides = {}) {
       "North America leads on weighted readiness with validated demand and distribution.",
     key_claims: [
       {
-        statement: "North America leads demand readiness with 18% annual adoption growth.",
+        statement:
+          "North America leads demand readiness with 18% annual adoption growth.",
         finding_id: "f-north-america-demand",
         confidence: "high",
       },

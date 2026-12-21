@@ -1,15 +1,14 @@
-from copy import deepcopy
-from datetime import datetime, timedelta, timezone
 import json
 import threading
 import time
-from types import SimpleNamespace
 import unittest
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from pymongo import ReturnDocument
-
 from server.auth import create_session, create_user_account
 from server.main import app
 from server.routes import AnalysisEventBroker, execute_analysis, save_analysis
@@ -26,11 +25,7 @@ class FakeCursor:
         if isinstance(val, (int, float)):
             return (0, float(val))
         if isinstance(val, datetime):
-            normalized = (
-                val.replace(tzinfo=timezone.utc)
-                if val.tzinfo is None
-                else val.astimezone(timezone.utc)
-            )
+            normalized = val.replace(tzinfo=UTC) if val.tzinfo is None else val.astimezone(UTC)
             return (1, normalized.timestamp())
         return (2, str(val or ""))
 
@@ -155,9 +150,7 @@ class FakeCollection:
     ) -> dict[str, object] | None:
         with self._lock:
             candidates = [
-                (idx, doc)
-                for idx, doc in enumerate(self._docs)
-                if self._matches(doc, filter_query)
+                (idx, doc) for idx, doc in enumerate(self._docs) if self._matches(doc, filter_query)
             ]
             if candidates:
                 if sort:
@@ -370,9 +363,9 @@ def _parse_sse_frames(body: str) -> list[tuple[str, dict[str, object]]]:
         data_raw = ""
         for line in chunk.splitlines():
             if line.startswith("event: "):
-                event_name = line[len("event: "):].strip()
+                event_name = line[len("event: ") :].strip()
             elif line.startswith("data: "):
-                data_raw = line[len("data: "):].strip()
+                data_raw = line[len("data: ") :].strip()
         if data_raw:
             frames.append((event_name, json.loads(data_raw)))
     return frames
@@ -502,7 +495,10 @@ class AnalysisRoutesTests(unittest.TestCase):
     def test_execute_analysis_maps_timeouts_config_and_processing_errors_safely(self):
         cases = [
             (TimeoutError("Read timed out at 10.0.0.42:8080"), "UPSTREAM_TIMEOUT"),
-            (ConnectionError("Failed to connect to internal-service.local"), "UPSTREAM_SERVICE_ERROR"),
+            (
+                ConnectionError("Failed to connect to internal-service.local"),
+                "UPSTREAM_SERVICE_ERROR",
+            ),
             (ValueError("Invalid JSON at /srv/app/agent.py line 91"), "PROCESSING_ERROR"),
             (
                 RuntimeError("GROQ_API_KEY is missing from the repository-root .env file"),
@@ -531,7 +527,7 @@ class AnalysisRoutesTests(unittest.TestCase):
             self.assertNotIn("GROQ_API_KEY", fetched["error"])
 
     def test_list_and_get_analyses_order_filter_and_404(self):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         older = Analysis(
             id="analysis-old",
             owner_id=self.user.id,
@@ -570,7 +566,10 @@ class AnalysisRoutesTests(unittest.TestCase):
             self.assertNotIn("report", summary_item)
             self.assertNotIn("plan", summary_item)
 
-        with patch("server.repositories.analyses.load_traces", side_effect=AssertionError("N+1 load_traces called!")):
+        with patch(
+            "server.repositories.analyses.load_traces",
+            side_effect=AssertionError("N+1 load_traces called!"),
+        ):
             page1 = self.client.get("/api/analyses?limit=1")
             self.assertEqual(page1.status_code, 200)
             page1_body = page1.json()

@@ -1,0 +1,36 @@
+name: Terravyn Live LLM Eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_cost_usd:
+        description: Per-analysis USD cost cap
+        required: false
+        default: "0.50"
+
+jobs:
+  live-llm-eval:
+    name: Manual Live-LLM Accuracy & Grounding Eval
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install backend dependencies
+        run: pip install -r server/requirements.lock
+      - name: Run live-LLM evaluation scenarios
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_MODEL: ${{ vars.GROQ_MODEL || 'llama-3.3-70b-versatile' }}
+          GROQ_FALLBACK_MODEL: ${{ vars.GROQ_FALLBACK_MODEL || 'llama-3.1-8b-instant' }}
+          SEARCH_API_KEY: ${{ secrets.SEARCH_API_KEY }}
+          ANALYSIS_MAX_COST_USD: ${{ github.event.inputs.max_cost_usd || '0.50' }}
+        run: python -m eval.live_eval --output eval/live-metrics.json
+      - name: Upload live eval metrics artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-eval-metrics
+          path: eval/live-metrics.json

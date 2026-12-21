@@ -1,12 +1,11 @@
-from datetime import datetime, timedelta, timezone
 import hashlib
 import os
 import secrets
 import unittest
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-
 from server.auth import (
     PBKDF2_ITERATIONS,
     SESSION_COOKIE_NAME,
@@ -114,7 +113,7 @@ class AuthAndIsolationTests(unittest.TestCase):
         token_hash = hash_session_token(token)
         stored = self.db[SESSIONS_COLLECTION].find_one({"token_hash": token_hash})
         self.assertIsNotNone(stored)
-        stored["expires_at"] = datetime.now(timezone.utc) - timedelta(minutes=5)
+        stored["expires_at"] = datetime.now(UTC) - timedelta(minutes=5)
         self.db[SESSIONS_COLLECTION].replace_one({"token_hash": token_hash}, stored)
 
         response = self.client.get(
@@ -122,9 +121,7 @@ class AuthAndIsolationTests(unittest.TestCase):
             headers={"Authorization": f"Bearer {token}"},
         )
         self.assertEqual(response.status_code, 401)
-        self.assertIsNone(
-            self.db[SESSIONS_COLLECTION].find_one({"token_hash": token_hash})
-        )
+        self.assertIsNone(self.db[SESSIONS_COLLECTION].find_one({"token_hash": token_hash}))
 
     def test_unauthenticated_requests_to_analysis_routes_return_401(self):
         self.assertEqual(self.client.get("/api/analyses").status_code, 401)
@@ -215,28 +212,20 @@ class AuthAndIsolationTests(unittest.TestCase):
             403,
         )
         self.assertEqual(
-            self.client.get(
-                f"/api/analyses/{alice_id}/traces", headers=bob_headers
-            ).status_code,
+            self.client.get(f"/api/analyses/{alice_id}/traces", headers=bob_headers).status_code,
             403,
         )
         self.assertEqual(
-            self.client.get(
-                f"/api/analyses/{alice_id}/stream", headers=bob_headers
-            ).status_code,
+            self.client.get(f"/api/analyses/{alice_id}/stream", headers=bob_headers).status_code,
             403,
         )
         bare_client = TestClient(app)
         self.assertEqual(
-            bare_client.get(
-                f"/api/analyses/{alice_id}/stream?token={alice['token']}"
-            ).status_code,
+            bare_client.get(f"/api/analyses/{alice_id}/stream?token={alice['token']}").status_code,
             401,
         )
         self.assertEqual(
-            self.client.post(
-                f"/api/analyses/{alice_id}/approve", headers=bob_headers
-            ).status_code,
+            self.client.post(f"/api/analyses/{alice_id}/approve", headers=bob_headers).status_code,
             403,
         )
         self.assertEqual(

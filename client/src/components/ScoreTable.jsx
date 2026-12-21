@@ -32,8 +32,7 @@ function buildComparisonModel(analysis) {
     .filter((region) => Boolean(regionScores[region]))
     .sort((a, b) => {
       const diff =
-        (regionScores[b]?.overall_score ?? 0) -
-        (regionScores[a]?.overall_score ?? 0);
+        (regionScores[b]?.overall_score ?? 0) - (regionScores[a]?.overall_score ?? 0);
       if (diff !== 0) return diff;
       return analysis.regions.indexOf(a) - analysis.regions.indexOf(b);
     });
@@ -90,9 +89,7 @@ function buildComparisonModel(analysis) {
     scoreSpread:
       rows.length >= 2
         ? Number(
-            (rows[0].overall_score - rows[rows.length - 1].overall_score).toFixed(
-              2
-            )
+            (rows[0].overall_score - rows[rows.length - 1].overall_score).toFixed(2)
           )
         : 0,
     topicLeaders,
@@ -115,8 +112,7 @@ export function ScoreTable({ analysis }) {
   const model = useMemo(() => buildComparisonModel(analysis), [analysis]);
 
   if (!model) {
-    const isRunning =
-      analysis.status === "pending" || analysis.status === "running";
+    const isRunning = analysis.status === "pending" || analysis.status === "running";
     const isFailed = analysis.status === "failed";
     return (
       <section className="card" aria-label="Region score comparison">
@@ -127,8 +123,8 @@ export function ScoreTable({ analysis }) {
           <div className="state-banner state-banner--loading" role="status">
             <span className="spinner" aria-hidden="true" />
             <span>
-              Researching regions and calculating weighted scores (35% Demand,
-              25% Competitors, 20% Regulations, 20% Distribution)...
+              Researching regions and calculating weighted scores (35% Demand, 25%
+              Competitors, 20% Regulations, 20% Distribution)...
             </span>
           </div>
         ) : isFailed ? (
@@ -146,8 +142,7 @@ export function ScoreTable({ analysis }) {
   }
 
   const regionScores = analysis.region_scores ?? {};
-  const isRunning =
-    analysis.status === "pending" || analysis.status === "running";
+  const isRunning = analysis.status === "pending" || analysis.status === "running";
   const pendingRegions = (analysis.regions ?? []).filter(
     (region) => !regionScores[region]
   );
@@ -158,7 +153,8 @@ export function ScoreTable({ analysis }) {
         <div>
           <h2>Side-by-Side Region Score Comparison</h2>
           <p className="muted-text">
-            Weighted formula: 35% Demand + 25% Competitors + 20% Regulations + 20% Distribution (0–100 scale)
+            Weighted formula: 35% Demand + 25% Competitors + 20% Regulations + 20%
+            Distribution (0–100 scale)
           </p>
         </div>
         {Object.keys(regionScores).length > 0 && (
@@ -192,9 +188,7 @@ export function ScoreTable({ analysis }) {
           </div>
           <div className="metric-box">
             <span className="metric-label">Runner-up</span>
-            <strong className="metric-value">
-              {model.runnerUpRegion ?? "—"}
-            </strong>
+            <strong className="metric-value">{model.runnerUpRegion ?? "—"}</strong>
           </div>
           <div className="metric-box">
             <span className="metric-label">Leader Margin</span>
@@ -204,9 +198,7 @@ export function ScoreTable({ analysis }) {
           </div>
           <div className="metric-box">
             <span className="metric-label">Score Spread</span>
-            <strong className="metric-value">
-              {model.scoreSpread.toFixed(2)} pts
-            </strong>
+            <strong className="metric-value">{model.scoreSpread.toFixed(2)} pts</strong>
           </div>
         </div>
       )}
@@ -229,12 +221,8 @@ export function ScoreTable({ analysis }) {
                     <div className="score-col-head">
                       <span className="score-rank">#{row.rank}</span>
                       <span className="score-region-name">{row.region}</span>
-                      {isRecommended && (
-                        <span className="leader-badge">Top Pick</span>
-                      )}
-                      <span className={`badge badge--${row.status}`}>
-                        {row.status}
-                      </span>
+                      {isRecommended && <span className="leader-badge">Top Pick</span>}
+                      <span className={`badge badge--${row.status}`}>{row.status}</span>
                     </div>
                   </th>
                 );
@@ -272,14 +260,13 @@ export function ScoreTable({ analysis }) {
               return (
                 <tr key={key}>
                   <th scope="row">
-                    {label}{" "}
-                    <span className="score-weight">({weightPct})</span>
+                    {label} <span className="score-weight">({weightPct})</span>
                   </th>
                   {model.rows.map((row) => {
                     const topicScore = row.topic_scores[key] ?? 0;
                     const weighted =
-                      regionScores[row.region]?.topic_scores?.[key]
-                        ?.weighted_score ?? topicScore * weight;
+                      regionScores[row.region]?.topic_scores?.[key]?.weighted_score ??
+                      topicScore * weight;
                     const isTopicLeader =
                       model.rows.length > 1 && leaderRegion === row.region;
                     return (
@@ -316,9 +303,7 @@ export function ScoreTable({ analysis }) {
                 <td
                   key={row.region}
                   className={
-                    model.recommendedRegion === row.region
-                      ? "score-col-leader"
-                      : ""
+                    model.recommendedRegion === row.region ? "score-col-leader" : ""
                   }
                 >
                   {row.finding_count}{" "}
@@ -335,9 +320,7 @@ export function ScoreTable({ analysis }) {
                 <td
                   key={row.region}
                   className={
-                    model.recommendedRegion === row.region
-                      ? "score-col-leader"
-                      : ""
+                    model.recommendedRegion === row.region ? "score-col-leader" : ""
                   }
                 >
                   <span
@@ -362,12 +345,9 @@ export function ScoreTable({ analysis }) {
             return (
               <article key={row.region} className="rationale-card">
                 <h3>
-                  #{row.rank} {row.region} —{" "}
-                  {row.overall_score.toFixed(2)} / 100
+                  #{row.rank} {row.region} — {row.overall_score.toFixed(2)} / 100
                 </h3>
-                {scoreObj?.summary && (
-                  <p className="muted-text">{scoreObj.summary}</p>
-                )}
+                {scoreObj?.summary && <p className="muted-text">{scoreObj.summary}</p>}
                 <dl className="rationale-list">
                   {TOPICS.map(({ key, label }) => {
                     const topicObj = scoreObj?.topic_scores?.[key];

@@ -1,12 +1,13 @@
 import argparse
-from dataclasses import asdict, dataclass
 import json
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from statistics import mean
 
-from eval.runner import evaluate_scenario, load_scenarios, run_scenario
 from server.grounding import CONFIDENCE_RANK
 from server.schemas import Analysis
+
+from eval.runner import evaluate_scenario, load_scenarios, run_scenario
 
 
 @dataclass
@@ -54,7 +55,7 @@ class EvaluationSummary:
     total_llm_calls: int = 0
     total_tokens: int = 0
     total_estimated_cost_usd: float = 0.0
-    scenarios: list[ScenarioMetrics] = None  # populated below
+    scenarios: list[ScenarioMetrics] = field(default_factory=list)
 
 
 def _measure_groundedness(analysis: Analysis) -> tuple[int, int, int]:
@@ -68,9 +69,7 @@ def _measure_groundedness(analysis: Analysis) -> tuple[int, int, int]:
         for finding in state.findings
     }
     claims = list(analysis.report.key_claims) + [
-        claim
-        for plan in analysis.report.region_plans
-        for claim in plan.claims
+        claim for plan in analysis.report.region_plans for claim in plan.claims
     ]
     total = len(claims)
     grounded = 0
@@ -79,10 +78,7 @@ def _measure_groundedness(analysis: Analysis) -> tuple[int, int, int]:
         finding = findings_by_id.get(claim.finding_id)
         if finding is not None and finding.evidence.strip():
             grounded += 1
-            if (
-                CONFIDENCE_RANK[claim.confidence]
-                <= CONFIDENCE_RANK[finding.confidence]
-            ):
+            if CONFIDENCE_RANK[claim.confidence] <= CONFIDENCE_RANK[finding.confidence]:
                 bounded += 1
     return (total, grounded, bounded)
 
@@ -96,9 +92,7 @@ def _measure_steps_per_region(
     for region in analysis.regions:
         state = analysis.agent_states.get(region)
         tool_calls[region] = state.tool_calls if state is not None else 0
-        trace_steps[region] = sum(
-            1 for event in analysis.trace if event.region == region
-        )
+        trace_steps[region] = sum(1 for event in analysis.trace if event.region == region)
     return (tool_calls, trace_steps)
 
 
@@ -129,21 +123,25 @@ def _measure_recovery(analysis: Analysis, task_success: bool) -> tuple[int, int]
             successes += 1
 
     failed_regions = [
-        region
-        for region, state in analysis.agent_states.items()
-        if state.status == "failed"
+        region for region, state in analysis.agent_states.items() if state.status == "failed"
     ]
     if failed_regions:
         triggers += 1
         sibling_completed = any(
-            state.status == "completed"
-            for state in analysis.agent_states.values()
+            state.status == "completed" for state in analysis.agent_states.values()
         )
         # Recovered if failure was isolated via stop_rule and healthy regions/report finished.
         if (
             analysis.status == "awaiting_approval"
             and analysis.report is not None
-            and (sibling_completed or all("Stopped after repeated tool failures" in g for r in failed_regions for g in analysis.agent_states[r].open_gaps[:1]))
+            and (
+                sibling_completed
+                or all(
+                    "Stopped after repeated tool failures" in g
+                    for r in failed_regions
+                    for g in analysis.agent_states[r].open_gaps[:1]
+                )
+            )
         ):
             successes += 1
 
@@ -169,29 +167,19 @@ def measure_scenario(scenario: dict) -> ScenarioMetrics:
     task_success = len(failures) == 0
 
     total_claims, grounded_claims, bounded_claims = _measure_groundedness(analysis)
-    groundedness_rate = (
-        round(grounded_claims / total_claims, 4) if total_claims > 0 else 1.0
-    )
+    groundedness_rate = round(grounded_claims / total_claims, 4) if total_claims > 0 else 1.0
 
-    tool_calls_by_region, trace_steps_by_region = _measure_steps_per_region(
-        analysis
-    )
+    tool_calls_by_region, trace_steps_by_region = _measure_steps_per_region(analysis)
     region_count = len(analysis.regions)
-    avg_tool_calls = (
-        round(mean(tool_calls_by_region.values()), 2) if region_count > 0 else 0.0
-    )
-    avg_trace_steps = (
-        round(mean(trace_steps_by_region.values()), 2) if region_count > 0 else 0.0
-    )
+    avg_tool_calls = round(mean(tool_calls_by_region.values()), 2) if region_count > 0 else 0.0
+    avg_trace_steps = round(mean(trace_steps_by_region.values()), 2) if region_count > 0 else 0.0
 
     recovery_triggers, recovery_successes = _measure_recovery(
         analysis,
         task_success,
     )
     recovery_rate = (
-        round(recovery_successes / recovery_triggers, 4)
-        if recovery_triggers > 0
-        else None
+        round(recovery_successes / recovery_triggers, 4) if recovery_triggers > 0 else None
     )
 
     return ScenarioMetrics(
@@ -220,11 +208,7 @@ def measure_scenario(scenario: dict) -> ScenarioMetrics:
 
 def evaluate_all(scenarios_path: Path | None = None) -> EvaluationSummary:
     """Evaluate all scenarios and aggregate metrics."""
-    scenarios = (
-        load_scenarios(scenarios_path)
-        if scenarios_path is not None
-        else load_scenarios()
-    )
+    scenarios = load_scenarios(scenarios_path) if scenarios_path is not None else load_scenarios()
     results = [measure_scenario(scenario) for scenario in scenarios]
 
     total = len(results)
@@ -233,16 +217,8 @@ def evaluate_all(scenarios_path: Path | None = None) -> EvaluationSummary:
     grounded_claims = sum(item.grounded_claims for item in results)
     bounded_claims = sum(item.confidence_bounded_claims for item in results)
 
-    all_tool_calls = [
-        count
-        for item in results
-        for count in item.tool_calls_by_region.values()
-    ]
-    all_trace_steps = [
-        count
-        for item in results
-        for count in item.trace_steps_by_region.values()
-    ]
+    all_tool_calls = [count for item in results for count in item.tool_calls_by_region.values()]
+    all_trace_steps = [count for item in results for count in item.trace_steps_by_region.values()]
 
     recovery_triggers = sum(item.recovery_triggers for item in results)
     recovery_successes = sum(item.recovery_successes for item in results)
@@ -254,35 +230,21 @@ def evaluate_all(scenarios_path: Path | None = None) -> EvaluationSummary:
         total_claims=total_claims,
         grounded_claims=grounded_claims,
         confidence_bounded_claims=bounded_claims,
-        groundedness_rate=(
-            round(grounded_claims / total_claims, 4) if total_claims > 0 else 1.0
-        ),
+        groundedness_rate=(round(grounded_claims / total_claims, 4) if total_claims > 0 else 1.0),
         total_regions_evaluated=len(all_tool_calls),
-        avg_tool_calls_per_region=(
-            round(mean(all_tool_calls), 2) if all_tool_calls else 0.0
-        ),
+        avg_tool_calls_per_region=(round(mean(all_tool_calls), 2) if all_tool_calls else 0.0),
         max_tool_calls_per_region=max(all_tool_calls, default=0),
-        avg_trace_steps_per_region=(
-            round(mean(all_trace_steps), 2) if all_trace_steps else 0.0
-        ),
+        avg_trace_steps_per_region=(round(mean(all_trace_steps), 2) if all_trace_steps else 0.0),
         total_recovery_triggers=recovery_triggers,
         total_recovery_successes=recovery_successes,
         recovery_rate=(
-            round(recovery_successes / recovery_triggers, 4)
-            if recovery_triggers > 0
-            else None
+            round(recovery_successes / recovery_triggers, 4) if recovery_triggers > 0 else None
         ),
         total_duration_ms=round(sum(item.duration_ms for item in results), 2),
-        avg_duration_ms=(
-            round(mean(item.duration_ms for item in results), 2)
-            if results
-            else 0.0
-        ),
+        avg_duration_ms=(round(mean(item.duration_ms for item in results), 2) if results else 0.0),
         total_llm_calls=sum(item.llm_calls for item in results),
         total_tokens=sum(item.total_tokens for item in results),
-        total_estimated_cost_usd=round(
-            sum(item.estimated_cost_usd for item in results), 6
-        ),
+        total_estimated_cost_usd=round(sum(item.estimated_cost_usd for item in results), 6),
         scenarios=results,
     )
 

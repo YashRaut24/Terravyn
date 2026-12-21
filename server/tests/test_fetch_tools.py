@@ -4,7 +4,6 @@ from unittest.mock import patch
 
 import httpx
 from pydantic import ValidationError
-
 from server.fetch_tools import FetchPageInput, fetch_page
 
 
@@ -72,9 +71,7 @@ class FetchPageTests(unittest.TestCase):
         )
         client_factory.return_value = client
 
-        result = fetch_page(
-            FetchPageInput(url="https://example.com/path", max_chars=11)
-        )
+        result = fetch_page(FetchPageInput(url="https://example.com/path", max_chars=11))
 
         self.assertEqual(result["title"], "Example Page")
         self.assertEqual(result["text"], "Hello World")
@@ -104,12 +101,8 @@ class FetchPageTests(unittest.TestCase):
 
     @patch("server.fetch_tools.socket.getaddrinfo")
     @patch("server.fetch_tools.httpx.Client")
-    def test_rejects_private_dns_results_before_request(
-        self, client_factory, getaddrinfo
-    ):
-        getaddrinfo.return_value = [
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))
-        ]
+    def test_rejects_private_dns_results_before_request(self, client_factory, getaddrinfo):
+        getaddrinfo.return_value = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]
 
         with self.assertRaisesRegex(ValueError, "public IP"):
             fetch_page(FetchPageInput(url="https://example.com"))
@@ -119,9 +112,7 @@ class FetchPageTests(unittest.TestCase):
 
     @patch("server.fetch_tools.socket.getaddrinfo")
     @patch("server.fetch_tools.httpx.Client")
-    def test_revalidates_redirect_destination(
-        self, client_factory, getaddrinfo
-    ):
+    def test_revalidates_redirect_destination(self, client_factory, getaddrinfo):
         getaddrinfo.side_effect = [
             [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
             [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.2", 443))],
@@ -145,18 +136,14 @@ class FetchPageTests(unittest.TestCase):
         getaddrinfo.return_value = [
             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
         ]
-        client_factory.return_value = _FakeClient(
-            [_response(b"\x89PNG", "image/png")]
-        )
+        client_factory.return_value = _FakeClient([_response(b"\x89PNG", "image/png")])
 
         with self.assertRaisesRegex(ValueError, "Unsupported page content type"):
             fetch_page(FetchPageInput(url="https://example.com/image.png"))
 
     @patch("server.fetch_tools.socket.getaddrinfo")
     @patch("server.fetch_tools.httpx.Client")
-    def test_handles_malformed_content_length_header(
-        self, client_factory, getaddrinfo
-    ):
+    def test_handles_malformed_content_length_header(self, client_factory, getaddrinfo):
         getaddrinfo.return_value = [
             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
         ]

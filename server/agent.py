@@ -1,17 +1,17 @@
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 import contextvars
 import json
 import os
-from pathlib import Path
 import threading
 import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Literal
+
 import httpx
 from dotenv import load_dotenv
 from groq import Groq
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-
 from server.comparison import compare_regions
 from server.grounding import apply_source_rule
 from server.llm import AnalysisBudget, budget_context, create_groq_client
@@ -56,6 +56,7 @@ def _parse_max_concurrent_regions() -> int:
         return DEFAULT_MAX_CONCURRENT_REGIONS
     return max(1, parsed)
 
+
 class Observation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -79,10 +80,7 @@ def has_empty_tool_result(result: object) -> bool:
         return False
     if result.get("data_status") == "unavailable":
         return False
-    return any(
-        key in result and result[key] == []
-        for key in ("results", "competitors", "checks")
-    )
+    return any(key in result and result[key] == [] for key in ("results", "competitors", "checks"))
 
 
 def retry_instruction(question: str, attempt: int, exhausted: bool = False) -> str:
@@ -113,11 +111,7 @@ def update_open_gaps(
     """Add new unresolved gaps and remove gaps that are now resolved."""
     resolved = resolved_gaps or set()
 
-    state.open_gaps = [
-        gap
-        for gap in state.open_gaps
-        if gap not in resolved
-    ]
+    state.open_gaps = [gap for gap in state.open_gaps if gap not in resolved]
 
     for gap in new_gaps:
         cleaned = gap.strip()
@@ -272,9 +266,7 @@ def _run_analysis_impl(
         for region_plan in plan.regions:
             planned_topics = {question.topic for question in region_plan.questions}
             if not required_topics.issubset(planned_topics):
-                raise ValueError(
-                    f"The plan for {region_plan.region!r} is missing research topics"
-                )
+                raise ValueError(f"The plan for {region_plan.region!r} is missing research topics")
 
         analysis.plan = plan
         record_trace(
@@ -334,8 +326,7 @@ def _run_analysis_impl(
                         "status": state.status,
                         "overall_score": region_score.overall_score,
                         "topic_scores": {
-                            topic: item.score
-                            for topic, item in region_score.topic_scores.items()
+                            topic: item.score for topic, item in region_score.topic_scores.items()
                         },
                         "cited_finding_ids": list(region_score.cited_finding_ids),
                     },
@@ -400,8 +391,7 @@ def _run_analysis_impl(
                     break
                 state.current_question_index = index
                 question_gap = (
-                    f"Evidence missing or unresolved for "
-                    f"{question.topic}: {question.question}"
+                    f"Evidence missing or unresolved for {question.topic}: {question.question}"
                 )
                 update_open_gaps(state, [question_gap])
                 record_trace(
@@ -459,15 +449,11 @@ def _run_analysis_impl(
                     observation = None
                     if message.content:
                         try:
-                            observation = Observation.model_validate_json(
-                                message.content
-                            )
+                            observation = Observation.model_validate_json(message.content)
                         except ValidationError:
                             observation = None
 
-                    weak_observation = (
-                        observation is None or is_weak_observation(observation)
-                    )
+                    weak_observation = observation is None or is_weak_observation(observation)
                     if weak_observation and retry_attempts < MAX_RETRIES_PER_QUESTION:
                         retry_attempts += 1
                         record_trace(
@@ -485,9 +471,7 @@ def _run_analysis_impl(
                             },
                         )
                         if message.content:
-                            messages.append(
-                                {"role": "assistant", "content": message.content}
-                            )
+                            messages.append({"role": "assistant", "content": message.content})
                         messages.append(
                             {
                                 "role": "user",
@@ -651,13 +635,11 @@ def _run_analysis_impl(
                         ):
                             result = {
                                 "error": (
-                                    f"Tool request failed with HTTP "
-                                    f"{exc.response.status_code}."
+                                    f"Tool request failed with HTTP {exc.response.status_code}."
                                 ),
                                 "tool": tool_call.function.name,
                                 "next_step": (
-                                    "Try a different tool or source, or "
-                                    "record an evidence gap."
+                                    "Try a different tool or source, or record an evidence gap."
                                 ),
                             }
                         else:
@@ -679,8 +661,8 @@ def _run_analysis_impl(
                             update_open_gaps(
                                 state,
                                 [
-                                        f"Tool {tool_call.function.name} failed with "
-                                        f"HTTP {exc.response.status_code}."
+                                    f"Tool {tool_call.function.name} failed with "
+                                    f"HTTP {exc.response.status_code}."
                                 ],
                             )
                     except ValueError as exc:
@@ -712,36 +694,29 @@ def _run_analysis_impl(
                         with analysis_lock:
                             update_open_gaps(
                                 state,
-                                [
-                                        f"Tool {tool_call.function.name} failed: {exc}"
-                                ],
+                                [f"Tool {tool_call.function.name} failed: {exc}"],
                             )
                     except (httpx.RequestError, RuntimeError, LookupError) as exc:
                         result = {
                             "error": str(exc),
                             "tool": tool_call.function.name,
                             "next_step": (
-                                "Try a different tool or source, or "
-                                "record an evidence gap."
+                                "Try a different tool or source, or record an evidence gap."
                             ),
                         }
                         consecutive_tool_failures += 1
                         if consecutive_tool_failures >= REPEATED_TOOL_FAILURE_LIMIT:
-                                stop_region = True
-                                stop_reason = "repeated tool failure"
+                            stop_region = True
+                            stop_reason = "repeated tool failure"
                         with analysis_lock:
                             update_open_gaps(
                                 state,
-                                [
-                                    f"Tool {tool_call.function.name} failed: {exc}"
-                                ],
+                                [f"Tool {tool_call.function.name} failed: {exc}"],
                             )
 
                     tracker.record_tool_call((time.perf_counter() - tool_start) * 1000.0)
                     is_empty_result = has_empty_tool_result(result)
-                    empty_tool_result_seen = (
-                        empty_tool_result_seen or is_empty_result
-                    )
+                    empty_tool_result_seen = empty_tool_result_seen or is_empty_result
                     with analysis_lock:
                         state.tool_calls += 1
                         if isinstance(result, dict) and "error" in result:
@@ -848,9 +823,7 @@ def _run_analysis_impl(
                 state.status = "failed"
                 update_open_gaps(
                     state,
-                    [
-                        "Stopped after repeated tool failures; some evidence is missing."
-                    ],
+                    ["Stopped after repeated tool failures; some evidence is missing."],
                 )
             else:
                 state.status = "completed"
@@ -900,8 +873,7 @@ def _run_analysis_impl(
                     "status": state.status,
                     "overall_score": region_score.overall_score,
                     "topic_scores": {
-                        topic: item.score
-                        for topic, item in region_score.topic_scores.items()
+                        topic: item.score for topic, item in region_score.topic_scores.items()
                     },
                     "cited_finding_ids": list(region_score.cited_finding_ids),
                 },

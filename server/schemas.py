@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import uuid4
 
@@ -31,9 +31,8 @@ class Finding(Schema):
     evidence: str
     source_url: str | None = None
     confidence: Confidence
-    observed_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc)
-    )
+    observed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
 
 class ResearchQuestion(Schema):
     topic: Topic
@@ -65,9 +64,7 @@ class RegionScore(Schema):
     topic_scores: dict[Topic, TopicScore]
     cited_finding_ids: list[str] = Field(default_factory=list)
     open_gaps: list[str] = Field(default_factory=list)
-    scored_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc)
-    )
+    scored_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class ReportClaim(Schema):
@@ -92,9 +89,7 @@ class MarketEntryPlan(Schema):
     key_claims: list[ReportClaim] = Field(default_factory=list)
     region_plans: list[RegionEntryPlan] = Field(min_length=1)
     markdown: str = Field(min_length=1)
-    generated_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc)
-    )
+    generated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class RegionComparisonRow(Schema):
@@ -124,10 +119,9 @@ class RegionComparison(Schema):
     leader_margin: float = Field(ge=0, le=100)
     topic_leaders: dict[Topic, TopicLeader]
     markdown_table: str = Field(min_length=1)
-    compared_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc)
-    )
-    
+    compared_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
 class AgentState(Schema):
     region: str
     status: Literal["planning", "researching", "completed", "failed"] = "planning"
@@ -147,9 +141,7 @@ class TraceEvent(Schema):
     topic: Topic | None = None
     summary: str
     details: dict[str, object] = Field(default_factory=dict)
-    timestamp: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc)
-    )
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class UsageMetrics(Schema):
@@ -189,9 +181,7 @@ class Analysis(Schema):
     approved_at: datetime | None = None
     rejection_reason: str | None = None
     rejected_at: datetime | None = None
-    created_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc)
-    )
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class AnalysisSummary(Schema):
@@ -342,9 +332,7 @@ class UserPublic(Schema):
     id: str = Field(default_factory=lambda: str(uuid4()))
     name: str
     email: str
-    created_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc)
-    )
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class UserRecord(UserPublic):

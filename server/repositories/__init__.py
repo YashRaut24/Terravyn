@@ -2,10 +2,6 @@
 
 from server.repositories.analyses import (
     SUMMARY_PROJECTION,
-    _deserialize_analysis,
-    _deserialize_trace_event,
-    _serialize_analysis,
-    _serialize_trace_event,
     decode_analysis_cursor,
     delete_analysis_from_db,
     encode_analysis_cursor,

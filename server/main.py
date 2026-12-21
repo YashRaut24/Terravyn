@@ -1,11 +1,11 @@
-from contextlib import asynccontextmanager
-from contextvars import ContextVar
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import time
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from pathlib import Path
 from uuid import uuid4
 
 from dotenv import load_dotenv
@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .api.router import legacy_api_router, v1_router
+from .observability import capture_exception, init_sentry
 from .queue import AnalysisQueueWorker, get_worker_mode
 from .rate_limit import MongoSlidingWindowRateLimiter, get_client_ip
 from .repositories.analyses import purge_expired_analyses, recover_stale_analyses
@@ -73,15 +74,12 @@ def _resolve_incoming_request_id(raw: str | None) -> str:
 def parse_cors_origins(raw: str | None = None) -> list[str]:
     """Parse comma-separated CORS origins from env, stripping trailing slashes."""
     value = os.getenv("CORS_ORIGINS", "") if raw is None else raw
-    return [
-        origin.strip().rstrip("/")
-        for origin in value.split(",")
-        if origin.strip()
-    ]
+    return [origin.strip().rstrip("/") for origin in value.split(",") if origin.strip()]
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    init_sentry(service="api")
     db_client = get_mongo_client()
     db_client.admin.command("ping")
     database = get_default_database()
@@ -96,6 +94,7 @@ async def lifespan(app: FastAPI):
 
     worker: AnalysisQueueWorker | None = None
     if get_worker_mode() == "embedded":
+
         def run_job(analysis_id: str) -> str:
             result = execute_analysis(analysis_id, database, broker)
             return result.status if result is not None else "failed"
@@ -274,6 +273,7 @@ async def unhandled_exception_handler(
     exc: Exception,
 ) -> JSONResponse:
     request_id = get_request_id(request)
+    capture_exception(exc, request_id=request_id)
     logger.exception(
         "Unhandled exception on %s %s (request_id=%s)",
         request.method,
@@ -315,11 +315,7 @@ def _readiness_response(target_app: FastAPI) -> JSONResponse:
         "checks": {"mongodb": "ok" if mongo_ok else "unavailable"},
     }
     return JSONResponse(
-        status_code=(
-            status.HTTP_200_OK
-            if mongo_ok
-            else status.HTTP_503_SERVICE_UNAVAILABLE
-        ),
+        status_code=(status.HTTP_200_OK if mongo_ok else status.HTTP_503_SERVICE_UNAVAILABLE),
         content=body,
     )
 

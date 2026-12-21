@@ -1,9 +1,8 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
 from pymongo import ReturnDocument
 from pymongo.database import Database
-
 from server.repositories.analyses import (
     _deserialize_analysis,
     load_analysis,
@@ -35,8 +34,7 @@ def apply_approval(
 
     if approved_region is not None and approved_region not in analysis.regions:
         raise LookupError(
-            f"Approved region {approved_region!r} is not in requested regions: "
-            f"{analysis.regions}"
+            f"Approved region {approved_region!r} is not in requested regions: {analysis.regions}"
         )
 
     selected_region = approved_region
@@ -46,7 +44,7 @@ def apply_approval(
         elif analysis.comparison is not None:
             selected_region = analysis.comparison.recommended_region
 
-    approved_at = datetime.now(timezone.utc)
+    approved_at = datetime.now(UTC)
     analysis.status = "approved"
     analysis.approved_at = approved_at
     analysis.approval_note = note
@@ -81,7 +79,7 @@ def apply_rejection(
             "expected 'awaiting_approval'."
         )
 
-    rejected_at = datetime.now(timezone.utc)
+    rejected_at = datetime.now(UTC)
     analysis.status = "rejected"
     analysis.rejected_at = rejected_at
     analysis.rejection_reason = reason
@@ -112,9 +110,7 @@ def atomic_transition_analysis(
 ) -> Analysis:
     """Atomically transition an owned analysis only if its current status is allowed."""
     status_list = list(allowed_statuses)
-    status_filter: object = (
-        status_list[0] if len(status_list) == 1 else {"$in": status_list}
-    )
+    status_filter: object = status_list[0] if len(status_list) == 1 else {"$in": status_list}
     updated_doc = db[ANALYSES_COLLECTION].find_one_and_update(
         {
             "id": analysis_id,

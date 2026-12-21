@@ -189,7 +189,8 @@ export function HistoryPage({
         <div>
           <h2>Analysis History</h2>
           <p className="muted-text">
-            Browse saved analyses, filter by approval status, and reopen any report or trace.
+            Browse saved analyses, filter by approval status, and reopen any report or
+            trace.
           </p>
         </div>
         <button
@@ -248,9 +249,7 @@ export function HistoryPage({
       ) : visibleAnalyses.length === 0 ? (
         statusFilter !== "all" || search.trim() ? (
           <div className="empty-state-row">
-            <p className="empty-state">
-              No analyses match the selected filters.
-            </p>
+            <p className="empty-state">No analyses match the selected filters.</p>
             <button
               type="button"
               className="btn-secondary btn-sm"
@@ -264,8 +263,8 @@ export function HistoryPage({
           </div>
         ) : (
           <p className="empty-state">
-            No analyses have been saved yet. Start a new analysis from the
-            Workspace tab.
+            No analyses have been saved yet. Start a new analysis from the Workspace
+            tab.
           </p>
         )
       ) : (

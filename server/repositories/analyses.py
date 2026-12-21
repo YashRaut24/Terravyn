@@ -1,11 +1,11 @@
 import base64
-from collections.abc import Collection, Mapping
-from datetime import datetime, timedelta, timezone
 import json
 import os
+from collections.abc import Collection, Mapping
+from datetime import UTC, datetime, timedelta
+from typing import cast
 
 from pymongo.database import Database
-
 from server.repositories.mongo import (
     ANALYSES_COLLECTION,
     ANALYSIS_EVENT_COUNTERS_COLLECTION,
@@ -36,11 +36,7 @@ def _serialize_analysis(analysis: Analysis) -> dict[str, object]:
 
 
 def _deserialize_analysis(doc: Mapping[str, object]) -> Analysis:
-    payload = {
-        key: value
-        for key, value in doc.items()
-        if key not in {"_id", "expires_at"}
-    }
+    payload = {key: value for key, value in doc.items() if key not in {"_id", "expires_at"}}
     return Analysis.model_validate(payload)
 
 
@@ -59,9 +55,7 @@ def _serialize_trace_event(
 
 def _deserialize_trace_event(doc: Mapping[str, object]) -> TraceEvent:
     payload = {
-        key: value
-        for key, value in doc.items()
-        if key not in {"_id", "analysis_id", "expires_at"}
+        key: value for key, value in doc.items() if key not in {"_id", "analysis_id", "expires_at"}
     }
     return TraceEvent.model_validate(payload)
 
@@ -120,7 +114,7 @@ def get_analysis_status(db: Database, analysis_id: str) -> AnalysisStatus | None
     if doc is None:
         return None
     raw_status = doc.get("status")
-    return raw_status if isinstance(raw_status, str) else None
+    return cast(AnalysisStatus, raw_status) if isinstance(raw_status, str) else None
 
 
 def load_analysis(db: Database, analysis_id: str) -> Analysis | None:
@@ -161,11 +155,7 @@ SUMMARY_PROJECTION: dict[str, int] = {
 
 def encode_analysis_cursor(created_at: object, analysis_id: str) -> str:
     """Encode a composite pagination cursor as URL-safe base64 JSON."""
-    created_str = (
-        created_at.isoformat()
-        if isinstance(created_at, datetime)
-        else str(created_at)
-    )
+    created_str = created_at.isoformat() if isinstance(created_at, datetime) else str(created_at)
     payload = json.dumps(
         {"created_at": created_str, "id": analysis_id},
         separators=(",", ":"),
@@ -196,16 +186,8 @@ def decode_analysis_cursor(cursor: str) -> tuple[str, str]:
 def _to_analysis_summary(doc: Mapping[str, object]) -> AnalysisSummary:
     report = doc.get("report")
     comparison = doc.get("comparison")
-    report_rec = (
-        report.get("recommended_region")
-        if isinstance(report, Mapping)
-        else None
-    )
-    comp_rec = (
-        comparison.get("recommended_region")
-        if isinstance(comparison, Mapping)
-        else None
-    )
+    report_rec = report.get("recommended_region") if isinstance(report, Mapping) else None
+    comp_rec = comparison.get("recommended_region") if isinstance(comparison, Mapping) else None
     recommended_region = doc.get("approved_region") or report_rec or comp_rec
 
     recommended_score: float | None = None
@@ -219,6 +201,8 @@ def _to_analysis_summary(doc: Mapping[str, object]) -> AnalysisSummary:
                         recommended_score = float(raw_score)
                     break
 
+    raw_metrics = doc.get("metrics")
+    metrics = raw_metrics if isinstance(raw_metrics, Mapping) else {}
     return AnalysisSummary.model_validate(
         {
             "id": doc["id"],
@@ -234,19 +218,9 @@ def _to_analysis_summary(doc: Mapping[str, object]) -> AnalysisSummary:
             "error_code": doc.get("error_code"),
             "approved_region": doc.get("approved_region"),
             "approved_at": doc.get("approved_at"),
-            "total_tokens": int((doc.get("metrics") or {}).get("total_tokens", 0) or 0)
-            if isinstance(doc.get("metrics"), Mapping)
-            else 0,
-            "estimated_cost_usd": float(
-                (doc.get("metrics") or {}).get("estimated_cost_usd", 0.0) or 0.0
-            )
-            if isinstance(doc.get("metrics"), Mapping)
-            else 0.0,
-            "total_duration_ms": float(
-                (doc.get("metrics") or {}).get("total_duration_ms", 0.0) or 0.0
-            )
-            if isinstance(doc.get("metrics"), Mapping)
-            else 0.0,
+            "total_tokens": int(metrics.get("total_tokens", 0) or 0),
+            "estimated_cost_usd": float(metrics.get("estimated_cost_usd", 0.0) or 0.0),
+            "total_duration_ms": float(metrics.get("total_duration_ms", 0.0) or 0.0),
             "created_at": doc["created_at"],
         }
     )
@@ -274,27 +248,15 @@ def get_observability_summary_from_db(
                         ]
                     }
                 },
-                "failed_analyses": {
-                    "$sum": {"$cond": [{"$eq": ["$status", "failed"]}, 1, 0]}
-                },
-                "total_llm_calls": {
-                    "$sum": {"$ifNull": ["$metrics.llm_calls", 0]}
-                },
-                "total_prompt_tokens": {
-                    "$sum": {"$ifNull": ["$metrics.prompt_tokens", 0]}
-                },
-                "total_completion_tokens": {
-                    "$sum": {"$ifNull": ["$metrics.completion_tokens", 0]}
-                },
-                "total_tokens": {
-                    "$sum": {"$ifNull": ["$metrics.total_tokens", 0]}
-                },
+                "failed_analyses": {"$sum": {"$cond": [{"$eq": ["$status", "failed"]}, 1, 0]}},
+                "total_llm_calls": {"$sum": {"$ifNull": ["$metrics.llm_calls", 0]}},
+                "total_prompt_tokens": {"$sum": {"$ifNull": ["$metrics.prompt_tokens", 0]}},
+                "total_completion_tokens": {"$sum": {"$ifNull": ["$metrics.completion_tokens", 0]}},
+                "total_tokens": {"$sum": {"$ifNull": ["$metrics.total_tokens", 0]}},
                 "total_estimated_cost_usd": {
                     "$sum": {"$ifNull": ["$metrics.estimated_cost_usd", 0.0]}
                 },
-                "total_search_cache_hits": {
-                    "$sum": {"$ifNull": ["$metrics.search_cache_hits", 0]}
-                },
+                "total_search_cache_hits": {"$sum": {"$ifNull": ["$metrics.search_cache_hits", 0]}},
                 "duration_sum_ms": {
                     "$sum": {
                         "$cond": [
@@ -427,12 +389,7 @@ def list_analyses_from_db(
         query["status"] = status_filter
     if owner_id is not None:
         query["owner_id"] = owner_id
-    cursor = (
-        db[ANALYSES_COLLECTION]
-        .find(query)
-        .sort("created_at", -1)
-        .limit(limit)
-    )
+    cursor = db[ANALYSES_COLLECTION].find(query).sort("created_at", -1).limit(limit)
     analyses: list[Analysis] = []
     for doc in cursor:
         analysis = _deserialize_analysis(doc)
@@ -456,27 +413,21 @@ def recover_stale_analyses(
         except ValueError:
             max_attempts = 3
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stale = list_analyses_from_db(db, status_filter="running", limit=200)
     pending = list_analyses_from_db(db, status_filter="pending", limit=200)
     handled = 0
 
     for analysis in stale:
-        existing_job = db[ANALYSIS_JOBS_COLLECTION].find_one(
-            {"analysis_id": analysis.id}
-        )
+        existing_job = db[ANALYSIS_JOBS_COLLECTION].find_one({"analysis_id": analysis.id})
         attempts = int(existing_job.get("attempt", 1)) if existing_job else 1
         job_max = (
-            int(existing_job.get("max_attempts", max_attempts))
-            if existing_job
-            else max_attempts
+            int(existing_job.get("max_attempts", max_attempts)) if existing_job else max_attempts
         )
         if attempts >= job_max:
             analysis.status = "failed"
             analysis.error_code = "MAX_ATTEMPTS_EXCEEDED"
-            analysis.error = (
-                "Analysis interrupted too many times and could not be resumed."
-            )
+            analysis.error = "Analysis interrupted too many times and could not be resumed."
             save_analysis(db, analysis, sync_traces=False)
             db[ANALYSIS_JOBS_COLLECTION].replace_one(
                 {"analysis_id": analysis.id},
@@ -489,9 +440,7 @@ def recover_stale_analyses(
                     "worker_id": None,
                     "lease_expires_at": None,
                     "available_at": now,
-                    "created_at": existing_job.get("created_at", now)
-                    if existing_job
-                    else now,
+                    "created_at": existing_job.get("created_at", now) if existing_job else now,
                     "updated_at": now,
                 },
                 upsert=True,
@@ -512,9 +461,7 @@ def recover_stale_analyses(
                     "worker_id": None,
                     "lease_expires_at": None,
                     "available_at": now,
-                    "created_at": existing_job.get("created_at", now)
-                    if existing_job
-                    else now,
+                    "created_at": existing_job.get("created_at", now) if existing_job else now,
                     "updated_at": now,
                 },
                 upsert=True,
@@ -522,9 +469,7 @@ def recover_stale_analyses(
         handled += 1
 
     for analysis in pending:
-        existing_job = db[ANALYSIS_JOBS_COLLECTION].find_one(
-            {"analysis_id": analysis.id}
-        )
+        existing_job = db[ANALYSIS_JOBS_COLLECTION].find_one({"analysis_id": analysis.id})
         if existing_job is None:
             db[ANALYSIS_JOBS_COLLECTION].replace_one(
                 {"analysis_id": analysis.id},
@@ -549,21 +494,13 @@ def recover_stale_analyses(
 
 def _parse_utc_datetime(raw: object) -> datetime | None:
     if isinstance(raw, datetime):
-        return (
-            raw.replace(tzinfo=timezone.utc)
-            if raw.tzinfo is None
-            else raw.astimezone(timezone.utc)
-        )
+        return raw.replace(tzinfo=UTC) if raw.tzinfo is None else raw.astimezone(UTC)
     if isinstance(raw, str):
         try:
             parsed = datetime.fromisoformat(raw)
         except ValueError:
             return None
-        return (
-            parsed.replace(tzinfo=timezone.utc)
-            if parsed.tzinfo is None
-            else parsed.astimezone(timezone.utc)
-        )
+        return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
     return None
 
 
@@ -572,11 +509,7 @@ def purge_expired_analyses(
     retention_days: int | None = None,
 ) -> dict[str, int]:
     """Delete terminal analyses older than the retention window and cascade to all child records."""
-    days = (
-        get_analysis_retention_days()
-        if retention_days is None
-        else max(0, retention_days)
-    )
+    days = get_analysis_retention_days() if retention_days is None else max(0, retention_days)
     if days <= 0:
         return {
             "analyses_deleted": 0,
@@ -586,7 +519,7 @@ def purge_expired_analyses(
             "counters_deleted": 0,
         }
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     cutoff = now - timedelta(days=days)
     candidates = db[ANALYSES_COLLECTION].find(
         {
@@ -621,21 +554,11 @@ def purge_expired_analyses(
             "counters_deleted": 0,
         }
 
-    analyses_res = db[ANALYSES_COLLECTION].delete_many(
-        {"id": {"$in": expired_ids}}
-    )
-    traces_res = db[TRACES_COLLECTION].delete_many(
-        {"analysis_id": {"$in": expired_ids}}
-    )
-    jobs_res = db[ANALYSIS_JOBS_COLLECTION].delete_many(
-        {"analysis_id": {"$in": expired_ids}}
-    )
-    events_res = db[ANALYSIS_EVENTS_COLLECTION].delete_many(
-        {"analysis_id": {"$in": expired_ids}}
-    )
-    counters_res = db[ANALYSIS_EVENT_COUNTERS_COLLECTION].delete_many(
-        {"_id": {"$in": expired_ids}}
-    )
+    analyses_res = db[ANALYSES_COLLECTION].delete_many({"id": {"$in": expired_ids}})
+    traces_res = db[TRACES_COLLECTION].delete_many({"analysis_id": {"$in": expired_ids}})
+    jobs_res = db[ANALYSIS_JOBS_COLLECTION].delete_many({"analysis_id": {"$in": expired_ids}})
+    events_res = db[ANALYSIS_EVENTS_COLLECTION].delete_many({"analysis_id": {"$in": expired_ids}})
+    counters_res = db[ANALYSIS_EVENT_COUNTERS_COLLECTION].delete_many({"_id": {"$in": expired_ids}})
     return {
         "analyses_deleted": int(getattr(analyses_res, "deleted_count", 0)),
         "traces_deleted": int(getattr(traces_res, "deleted_count", 0)),

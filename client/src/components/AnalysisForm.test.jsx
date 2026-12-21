@@ -43,9 +43,7 @@ describe("AnalysisForm", () => {
       id: "analysis-new",
       regions: ["North America", "Western Europe", "Latin America"],
     });
-    const createSpy = vi
-      .spyOn(api, "createAnalysis")
-      .mockResolvedValueOnce(created);
+    const createSpy = vi.spyOn(api, "createAnalysis").mockResolvedValueOnce(created);
     const onCreated = vi.fn();
 
     render(<AnalysisForm onCreated={onCreated} />);

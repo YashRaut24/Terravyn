@@ -1,15 +1,14 @@
-from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
 import logging
 import os
 import socket
 import threading
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import uuid4
 
 from pymongo import ReturnDocument
 from pymongo.database import Database
-
 from server.db import (
     ANALYSIS_JOBS_COLLECTION,
     compute_retention_expiry,
@@ -62,7 +61,7 @@ def enqueue_analysis_job(
     max_attempts: int | None = None,
 ) -> dict[str, object]:
     """Persist a durable queued job record for an analysis run."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     resolved_max_attempts = (
         max(1, max_attempts)
         if max_attempts is not None
@@ -96,7 +95,7 @@ def claim_specific_analysis_job(
     lease_seconds: int | None = None,
 ) -> dict[str, object] | None:
     """Atomically claim a queued job by analysis_id so no other worker can run it."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     lease_ttl = (
         max(1, lease_seconds)
         if lease_seconds is not None
@@ -129,7 +128,7 @@ def claim_next_analysis_job(
     lease_seconds: int | None = None,
 ) -> dict[str, object] | None:
     """Atomically claim the oldest queued job or expired-lease job from MongoDB."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     lease_ttl = (
         max(1, lease_seconds)
         if lease_seconds is not None
@@ -163,7 +162,7 @@ def renew_job_lease(
     lease_seconds: int | None = None,
 ) -> bool:
     """Extend an active worker's lease while the analysis is still running."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     lease_ttl = (
         max(1, lease_seconds)
         if lease_seconds is not None
@@ -188,7 +187,7 @@ def renew_job_lease(
 
 def complete_job(db: Database, analysis_id: str, worker_id: str) -> None:
     """Mark a durable analysis job completed."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     updates: dict[str, object] = {
         "status": "completed",
         "lease_expires_at": None,
@@ -210,7 +209,7 @@ def fail_job(
     error_code: str | None = None,
 ) -> None:
     """Mark a durable analysis job failed."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     updates: dict[str, object] = {
         "status": "failed",
         "lease_expires_at": None,
@@ -238,12 +237,12 @@ def process_claimed_job(
 ) -> str:
     """Run a claimed durable job with background lease renewal and terminal state sync."""
     analysis_id = str(job["analysis_id"])
-    attempt = int(job.get("attempt", 1))
-    max_attempts = int(
-        job.get(
-            "max_attempts",
-            _parse_positive_int("JOB_MAX_ATTEMPTS", DEFAULT_JOB_MAX_ATTEMPTS),
-        )
+    raw_attempt = job.get("attempt", 1)
+    attempt = int(raw_attempt) if isinstance(raw_attempt, (int, float, str)) else 1
+    default_max = _parse_positive_int("JOB_MAX_ATTEMPTS", DEFAULT_JOB_MAX_ATTEMPTS)
+    raw_max_attempts = job.get("max_attempts", default_max)
+    max_attempts = (
+        int(raw_max_attempts) if isinstance(raw_max_attempts, (int, float, str)) else default_max
     )
 
     if attempt > max_attempts:
@@ -251,9 +250,7 @@ def process_claimed_job(
         if analysis is not None and analysis.status != "failed":
             analysis.status = "failed"
             analysis.error_code = "MAX_ATTEMPTS_EXCEEDED"
-            analysis.error = (
-                "Analysis interrupted too many times and could not be resumed."
-            )
+            analysis.error = "Analysis interrupted too many times and could not be resumed."
             save_analysis(db, analysis, sync_traces=False)
         fail_job(db, analysis_id, worker_id, error_code="MAX_ATTEMPTS_EXCEEDED")
         if on_max_attempts_exceeded is not None:

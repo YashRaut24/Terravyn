@@ -79,9 +79,7 @@ describe("HistoryPage", () => {
       has_more: true,
     });
     const getSpy = vi.spyOn(api, "getAnalysis").mockResolvedValueOnce(done);
-    const cancelSpy = vi
-      .spyOn(api, "cancelAnalysis")
-      .mockResolvedValueOnce(cancelled);
+    const cancelSpy = vi.spyOn(api, "cancelAnalysis").mockResolvedValueOnce(cancelled);
     const deleteSpy = vi
       .spyOn(api, "deleteAnalysis")
       .mockResolvedValueOnce({ deleted: true });
@@ -102,7 +100,9 @@ describe("HistoryPage", () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Load More Analyses" })).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Load More Analyses" })
+      ).toBeInTheDocument()
     );
 
     const openButtons = screen.getAllByRole("button", { name: "Open Analysis" });

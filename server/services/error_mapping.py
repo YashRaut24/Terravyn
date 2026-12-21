@@ -2,7 +2,6 @@ import json
 
 import httpx
 from pydantic import ValidationError
-
 from server.llm import BudgetExceededError
 
 

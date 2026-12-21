@@ -103,8 +103,7 @@ def apply_source_rule(
         open_gaps = list(region_plan.open_gaps)
         if removed_region_claims > 0:
             gap_note = (
-                f"Removed {removed_region_claims} ungrounded claim(s) "
-                "with no supporting finding."
+                f"Removed {removed_region_claims} ungrounded claim(s) with no supporting finding."
             )
             if gap_note not in open_gaps:
                 open_gaps.append(gap_note)

@@ -5,7 +5,6 @@ import os
 import threading
 
 from pymongo.database import Database
-
 from server.agent import AnalysisCancelledError, run_analysis
 from server.queue import (
     claim_specific_analysis_job,

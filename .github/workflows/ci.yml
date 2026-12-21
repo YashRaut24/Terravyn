@@ -6,8 +6,8 @@ on:
   pull_request:
 
 jobs:
-  backend-unit-and-eval:
-    name: Backend Unit Tests & Evals
+  backend-lint-typecheck-audit:
+    name: Backend Lint, Typecheck & Audit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,10 +15,36 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - name: Install backend dependencies
-        run: pip install -r server/requirements.lock
-      - name: Run backend unit test suite
-        run: python -m unittest discover -s server/tests -v
+      - name: Install backend and dev tooling
+        run: |
+          pip install -r server/requirements.lock
+          pip install ruff mypy pip-audit
+      - name: Run Ruff lint
+        run: ruff check server eval
+      - name: Run Ruff format check
+        run: ruff format --check server eval
+      - name: Run mypy type check
+        run: mypy
+      - name: Run pip-audit vulnerability scan
+        run: pip-audit -r server/requirements.lock
+
+  backend-unit-and-eval:
+    name: Backend Unit Tests, Coverage & Evals
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install backend dependencies and coverage
+        run: |
+          pip install -r server/requirements.lock
+          pip install coverage
+      - name: Run backend unit test suite with coverage
+        run: coverage run -m unittest discover -s server/tests -v
+      - name: Enforce backend coverage threshold
+        run: coverage report
       - name: Run evaluation unit tests
         run: python -m unittest discover -s eval -v
       - name: Run evaluation benchmark report
@@ -52,7 +78,7 @@ jobs:
         run: python -m unittest server/tests/test_live_integration.py -v
 
   frontend-test-and-build:
-    name: Frontend Tests & Vite Build
+    name: Frontend Lint, Audit, Coverage & Build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -66,10 +92,61 @@ jobs:
           cache-dependency-path: client/package-lock.json
       - name: Install frontend dependencies
         run: npm ci
-      - name: Run Vitest suite
-        run: npm test
+      - name: Run ESLint
+        run: npm run lint
+      - name: Run Prettier format check
+        run: npm run format:check
+      - name: Run npm vulnerability audit
+        run: npm audit --audit-level=high
+      - name: Run Vitest suite with coverage thresholds
+        run: npm run test:coverage
       - name: Build production bundle
         run: npm run build
+
+  e2e-playwright:
+    name: Playwright E2E Workflow
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand(\"ping\").ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Install backend dependencies
+        run: pip install -r server/requirements.lock
+      - name: Install frontend dependencies
+        working-directory: client
+        run: npm ci
+      - name: Install Playwright Chromium browser
+        working-directory: client
+        run: npx playwright install --with-deps chromium
+      - name: Run Playwright E2E workflow tests
+        working-directory: client
+        env:
+          E2E_PYTHON: python
+          LIVE_MONGODB_URI: mongodb://127.0.0.1:27017
+        run: npm run test:e2e
+      - name: Upload Playwright trace artifact on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: client/test-results/
 
   docker-build-validation:
     name: Validate Dockerfiles & Compose

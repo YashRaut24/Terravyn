@@ -4,7 +4,6 @@ from unittest.mock import patch
 
 import httpx
 from pydantic import ValidationError
-
 from server.web_tools import (
     DEFAULT_WEB_SEARCH_MAX_RESULTS,
     MAX_WEB_SEARCH_RESULTS,
@@ -67,9 +66,7 @@ class WebSearchTests(unittest.TestCase):
             request=httpx.Request("POST", "https://api.tavily.com/search"),
         )
 
-        result = web_search(
-            WebSearchInput(query="regional market size", max_results=1)
-        )
+        result = web_search(WebSearchInput(query="regional market size", max_results=1))
 
         self.assertEqual(result["query"], "regional market size")
         self.assertEqual(

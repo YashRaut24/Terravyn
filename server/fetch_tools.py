@@ -131,7 +131,7 @@ def _validate_public_url(url: str) -> tuple[str, str, str]:
         except OSError as exc:
             raise RuntimeError(f"Could not resolve page host {hostname!r}") from exc
         if not addresses:
-            raise RuntimeError(f"Could not resolve page host {hostname!r}")
+            raise RuntimeError(f"Could not resolve page host {hostname!r}") from None
     else:
         addresses = {literal_address}
 
@@ -151,9 +151,7 @@ def _build_pinned_request(
 ) -> httpx.Request:
     parsed = urlsplit(url)
     address = ipaddress.ip_address(connect_address)
-    connect_host = (
-        f"[{connect_address}]" if address.version == 6 else connect_address
-    )
+    connect_host = f"[{connect_address}]" if address.version == 6 else connect_address
     pinned_url = parsed._replace(netloc=connect_host).geturl()
 
     original_host = hostname.encode("idna").decode("ascii")
@@ -192,10 +190,8 @@ def _extract_page_text(
         if title_start is not None:
             title_end = html.lower().find("</title>", title_start.end())
             boundary = UNTERMINATED_TITLE_BOUNDARY.search(html, title_start.end())
-            if boundary is not None and (
-                title_end == -1 or boundary.start() < title_end
-            ):
-                html = f"{html[:boundary.start()]}</title>{html[boundary.start():]}"
+            if boundary is not None and (title_end == -1 or boundary.start() < title_end):
+                html = f"{html[: boundary.start()]}</title>{html[boundary.start() :]}"
         parser.feed(html)
         parser.close()
         title = " ".join(" ".join(parser.title_parts).split())
@@ -224,9 +220,7 @@ def fetch_page(arguments: FetchPageInput) -> dict[str, str]:
         trust_env=False,
     ) as client:
         for redirect_count in range(MAX_REDIRECTS + 1):
-            current_url, connect_address, hostname = _validate_public_url(
-                current_url
-            )
+            current_url, connect_address, hostname = _validate_public_url(current_url)
             request = _build_pinned_request(
                 client,
                 current_url,
@@ -247,9 +241,7 @@ def fetch_page(arguments: FetchPageInput) -> dict[str, str]:
                 response.raise_for_status()
                 content_type = response.headers.get("content-type", "")
                 if not content_type.lower().startswith(("text/html", "text/plain")):
-                    raise ValueError(
-                        f"Unsupported page content type: {content_type or 'unknown'}"
-                    )
+                    raise ValueError(f"Unsupported page content type: {content_type or 'unknown'}")
 
                 content_length = response.headers.get("content-length")
                 if content_length is not None:

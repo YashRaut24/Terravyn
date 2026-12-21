@@ -22,9 +22,7 @@ from server.scoring import TOPIC_WEIGHTS
 def _completion(payload: dict[str, object]) -> SimpleNamespace:
     return SimpleNamespace(
         choices=[
-            SimpleNamespace(
-                message=SimpleNamespace(content=json.dumps(payload), tool_calls=None)
-            )
+            SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload), tool_calls=None))
         ]
     )
 
@@ -158,8 +156,12 @@ class GroundingCheckTests(unittest.TestCase):
         grounded = apply_source_rule(report, analysis)
 
         self.assertEqual([c.statement for c in grounded.key_claims], ["Supported key claim."])
-        self.assertEqual([c.statement for c in grounded.region_plans[0].claims], ["Valid NA claim."])
-        self.assertEqual([c.statement for c in grounded.region_plans[1].claims], ["Valid EU claim."])
+        self.assertEqual(
+            [c.statement for c in grounded.region_plans[0].claims], ["Valid NA claim."]
+        )
+        self.assertEqual(
+            [c.statement for c in grounded.region_plans[1].claims], ["Valid EU claim."]
+        )
         self.assertIn("Supported key claim.", grounded.markdown)
         self.assertIn("Valid NA claim.", grounded.markdown)
         self.assertNotIn("Invented key claim.", grounded.markdown)
@@ -167,10 +169,15 @@ class GroundingCheckTests(unittest.TestCase):
         self.assertNotIn("Wrong region claim.", grounded.markdown)
         self.assertNotIn("Missing finding claim.", grounded.markdown)
         self.assertTrue(
-            any("Removed 2 ungrounded claim(s)" in gap for gap in grounded.region_plans[0].open_gaps)
+            any(
+                "Removed 2 ungrounded claim(s)" in gap for gap in grounded.region_plans[0].open_gaps
+            )
         )
         self.assertTrue(
-            any("Removed 2 ungrounded executive claim(s)" in gap for gap in grounded.region_plans[0].open_gaps)
+            any(
+                "Removed 2 ungrounded executive claim(s)" in gap
+                for gap in grounded.region_plans[0].open_gaps
+            )
         )
 
     def test_apply_source_rule_bounds_inflated_confidence_and_keeps_valid_report_clean(self):

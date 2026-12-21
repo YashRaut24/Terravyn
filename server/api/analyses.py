@@ -1,8 +1,8 @@
 import asyncio
-from collections.abc import AsyncIterator
-from datetime import datetime, timezone
 import logging
 import os
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 
 from fastapi import (
     APIRouter,
@@ -16,7 +16,6 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 from pymongo.database import Database
-
 from server.api.dependencies import get_event_broker, load_owned_analysis
 from server.auth import get_current_user
 from server.queue import enqueue_analysis_job, get_worker_mode
@@ -235,7 +234,7 @@ async def stream_analysis(
                         queue.get(),
                         timeout=poll_interval,
                     )
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     emitted_terminal = False
                     stream_events, refreshed = await poll_stream_state_async(
                         db,
@@ -364,7 +363,7 @@ def approve_analysis(
         elif analysis.comparison is not None:
             selected_region = analysis.comparison.recommended_region
 
-    approved_at = datetime.now(timezone.utc)
+    approved_at = datetime.now(UTC)
     updated = atomic_transition_analysis(
         db,
         analysis_id,
@@ -377,8 +376,7 @@ def approve_analysis(
             "approved_region": selected_region,
         },
         conflict_message=(
-            "Analysis cannot be approved from status {status!r}; "
-            "expected 'awaiting_approval'."
+            "Analysis cannot be approved from status {status!r}; expected 'awaiting_approval'."
         ),
     )
 
@@ -428,7 +426,7 @@ def reject_analysis(
 ) -> Analysis:
     """Atomically reject a completed analysis that is awaiting human approval."""
     reason = payload.reason if payload else None
-    rejected_at = datetime.now(timezone.utc)
+    rejected_at = datetime.now(UTC)
     updated = atomic_transition_analysis(
         db,
         analysis_id,
@@ -440,8 +438,7 @@ def reject_analysis(
             "rejection_reason": reason,
         },
         conflict_message=(
-            "Analysis cannot be rejected from status {status!r}; "
-            "expected 'awaiting_approval'."
+            "Analysis cannot be rejected from status {status!r}; expected 'awaiting_approval'."
         ),
     )
 
@@ -485,7 +482,7 @@ def cancel_analysis(
     broker: AnalysisEventBroker = Depends(get_event_broker),
 ) -> Analysis:
     """Atomically cancel an active pending or running analysis."""
-    cancelled_at = datetime.now(timezone.utc)
+    cancelled_at = datetime.now(UTC)
     updated = atomic_transition_analysis(
         db,
         analysis_id,
@@ -497,8 +494,7 @@ def cancel_analysis(
             "error": "Analysis cancelled by user.",
         },
         conflict_message=(
-            "Only pending or running analyses can be cancelled; "
-            "current status is {status!r}."
+            "Only pending or running analyses can be cancelled; current status is {status!r}."
         ),
     )
 
@@ -666,7 +662,7 @@ def what_if_pricing(
         ) from exc
 
     if payload.save:
-        applied_at = datetime.now(timezone.utc)
+        applied_at = datetime.now(UTC)
         analysis.price_band = simulated.price_band
         analysis.agent_states = simulated.agent_states
         analysis.region_scores = simulated.region_scores

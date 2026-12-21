@@ -55,8 +55,7 @@ class CheckRegulationsInput(RegionToolInput):
     topic: RegulationTopic | None = Field(
         default=None,
         description=(
-            "Optional regulation topic filter. Omit it to return all checks "
-            "for the region."
+            "Optional regulation topic filter. Omit it to return all checks for the region."
         ),
     )
 
@@ -67,9 +66,7 @@ def query_demographics(arguments: QueryDemographicsInput) -> dict[str, object]:
     The values are synthetic development data, not verified market statistics.
     """
     target = arguments.region.casefold()
-    with (DATA_DIR / "demographics.csv").open(
-        newline="", encoding="utf-8"
-    ) as csv_file:
+    with (DATA_DIR / "demographics.csv").open(newline="", encoding="utf-8") as csv_file:
         for row in csv.DictReader(csv_file):
             if row["region"].casefold() == target:
                 return {
@@ -77,9 +74,7 @@ def query_demographics(arguments: QueryDemographicsInput) -> dict[str, object]:
                     "population_millions": int(row["population_millions"]),
                     "urban_population_pct": float(row["urban_population_pct"]),
                     "median_age_years": float(row["median_age_years"]),
-                    "internet_penetration_pct": float(
-                        row["internet_penetration_pct"]
-                    ),
+                    "internet_penetration_pct": float(row["internet_penetration_pct"]),
                     "gdp_per_capita_usd": int(row["gdp_per_capita_usd"]),
                     "data_status": row["data_status"],
                 }
@@ -104,11 +99,7 @@ def get_competitors(arguments: GetCompetitorsInput) -> dict[str, object]:
         dataset = json.load(json_file)
 
     target = arguments.region.casefold()
-    competitors = [
-        item
-        for item in dataset["competitors"]
-        if item["region"].casefold() == target
-    ]
+    competitors = [item for item in dataset["competitors"] if item["region"].casefold() == target]
     if not competitors:
         return {
             "region": arguments.region,

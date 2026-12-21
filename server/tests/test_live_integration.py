@@ -3,7 +3,6 @@ import unittest
 from uuid import uuid4
 
 from pymongo import MongoClient
-
 from server.agent import run_analysis
 from server.db import (
     ANALYSES_COLLECTION,

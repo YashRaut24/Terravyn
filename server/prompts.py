@@ -15,11 +15,7 @@ def wrap_untrusted_evidence(content: str, *, source: str = "tool") -> str:
     """Wrap untrusted tool/web text inside <untrusted_evidence> tags and neutralize tag escapes."""
     safe_source = re.sub(r"[^A-Za-z0-9_.:-]", "_", source.strip() or "tool")
     neutralized = _UNTRUSTED_TAG_RE.sub("[filtered-delimiter]", content)
-    return (
-        f'<untrusted_evidence source="{safe_source}">\n'
-        f"{neutralized}\n"
-        "</untrusted_evidence>"
-    )
+    return f'<untrusted_evidence source="{safe_source}">\n{neutralized}\n</untrusted_evidence>'
 
 
 def unwrap_untrusted_evidence(content: str) -> str:
@@ -110,9 +106,7 @@ def build_planner_prompt(analysis: Analysis) -> str:
         },
         analysis,
     )
-    return PLANNER_PROMPT.format(
-        request_json=json.dumps(request, ensure_ascii=False, indent=2)
-    )
+    return PLANNER_PROMPT.format(request_json=json.dumps(request, ensure_ascii=False, indent=2))
 
 
 RESEARCH_PROMPT = """\

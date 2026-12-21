@@ -10,6 +10,7 @@ from server.db import (
     purge_expired_analyses,
     recover_stale_analyses,
 )
+from server.observability import init_sentry
 from server.queue import AnalysisQueueWorker
 from server.routes import AnalysisEventBroker, execute_analysis
 
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 def main() -> None:
     """Run a standalone durable Terravyn analysis queue worker."""
     logging.basicConfig(level=logging.INFO)
+    init_sentry(service="worker")
     db_client = get_mongo_client()
     db_client.admin.command("ping")
     database = get_default_database()

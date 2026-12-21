@@ -1,17 +1,21 @@
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
-from eval.evaluate import evaluate_all, format_report, main as eval_main
+from eval.evaluate import evaluate_all, format_report
+from eval.evaluate import main as eval_main
 from eval.runner import evaluate_scenario, load_scenarios
 
 
 class EvaluationScenarioTests(unittest.TestCase):
-    def test_scenario_count_is_between_five_and_eight_with_empty_tool_case(self):
+    def test_scenario_count_covers_core_and_adversarial_cases(self):
         scenarios = load_scenarios()
-        self.assertGreaterEqual(len(scenarios), 5)
-        self.assertLessEqual(len(scenarios), 8)
+        self.assertGreaterEqual(len(scenarios), 10)
+        ids = {scenario["id"] for scenario in scenarios}
+        self.assertIn("scn-08-prompt-injection-in-web-page", ids)
+        self.assertIn("scn-09-jailbreak-grounding-override", ids)
+        self.assertIn("scn-10-hallucination-bait-empty-region", ids)
         self.assertTrue(
             any(
                 scenario.get("expected", {}).get("expect_empty_tool_trace")
@@ -29,8 +33,8 @@ class EvaluationScenarioTests(unittest.TestCase):
     def test_evaluation_script_measures_task_success_groundedness_steps_and_recovery(self):
         summary = evaluate_all()
 
-        self.assertEqual(summary.total_scenarios, 7)
-        self.assertEqual(summary.passed_scenarios, 7)
+        self.assertEqual(summary.total_scenarios, 10)
+        self.assertEqual(summary.passed_scenarios, 10)
         self.assertEqual(summary.task_success_rate, 1.0)
         self.assertGreater(summary.total_claims, 0)
         self.assertEqual(summary.grounded_claims, summary.total_claims)
@@ -61,7 +65,7 @@ class EvaluationScenarioTests(unittest.TestCase):
             self.assertEqual(payload["task_success_rate"], 1.0)
             self.assertEqual(payload["groundedness_rate"], 1.0)
             self.assertEqual(payload["recovery_rate"], 1.0)
-            self.assertEqual(len(payload["scenarios"]), 7)
+            self.assertEqual(len(payload["scenarios"]), 10)
 
 
 if __name__ == "__main__":

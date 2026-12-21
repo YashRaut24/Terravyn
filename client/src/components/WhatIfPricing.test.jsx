@@ -60,14 +60,10 @@ describe("WhatIfPricing", () => {
       .mockResolvedValueOnce(refreshedAnalysis);
     const onAnalysisSaved = vi.fn();
 
-    render(
-      <WhatIfPricing analysis={analysis} onAnalysisSaved={onAnalysisSaved} />
-    );
+    render(<WhatIfPricing analysis={analysis} onAnalysisSaved={onAnalysisSaved} />);
 
     await user.click(screen.getByRole("button", { name: "premium" }));
-    await user.click(
-      screen.getByLabelText("Regenerate market-entry report")
-    );
+    await user.click(screen.getByLabelText("Regenerate market-entry report"));
     await user.click(screen.getByLabelText("Regenerate market-entry report"));
     await user.click(screen.getByRole("button", { name: "Run What-If" }));
 

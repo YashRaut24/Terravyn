@@ -1,8 +1,6 @@
 import axios from "axios";
 
-const baseURL = (import.meta.env.VITE_API_BASE_URL ?? "")
-  .trim()
-  .replace(/\/+$/, "");
+const baseURL = (import.meta.env.VITE_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
 
 let onUnauthorizedCallback = null;
 

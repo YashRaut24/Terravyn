@@ -1,0 +1,81 @@
+name: Terravyn CD
+
+on:
+  workflow_run:
+    workflows: ["Terravyn CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target deployment environment
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+        default: staging
+
+concurrency:
+  group: deploy-${{ github.event.inputs.environment || 'production' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to ${{ github.event.inputs.environment || 'production' }}
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment || 'production' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trigger Render API deploy
+        env:
+          RENDER_API_DEPLOY_HOOK: ${{ secrets.RENDER_API_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$RENDER_API_DEPLOY_HOOK" ]; then
+            echo "::notice::RENDER_API_DEPLOY_HOOK secret not configured; skipping API deploy."
+            exit 0
+          fi
+          curl -fsSL -X POST "$RENDER_API_DEPLOY_HOOK"
+
+      - name: Trigger Render worker deploy
+        env:
+          RENDER_WORKER_DEPLOY_HOOK: ${{ secrets.RENDER_WORKER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$RENDER_WORKER_DEPLOY_HOOK" ]; then
+            echo "::notice::RENDER_WORKER_DEPLOY_HOOK secret not configured; skipping worker deploy."
+            exit 0
+          fi
+          curl -fsSL -X POST "$RENDER_WORKER_DEPLOY_HOOK"
+
+      - name: Deploy frontend to Vercel
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          TARGET_ENV: ${{ github.event.inputs.environment || 'production' }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "::notice::Vercel secrets not configured; skipping frontend deploy."
+            exit 0
+          fi
+          npm install --global vercel
+          if [ "$TARGET_ENV" = "production" ]; then
+            vercel deploy --prod --yes --token="$VERCEL_TOKEN" --cwd client
+          else
+            vercel deploy --yes --token="$VERCEL_TOKEN" --cwd client
+          fi
+
+      - name: Post-deploy readiness smoke check
+        env:
+          APP_API_URL: ${{ vars.APP_API_URL }}
+        run: |
+          if [ -z "$APP_API_URL" ]; then
+            echo "::notice::APP_API_URL variable not configured; skipping smoke check."
+            exit 0
+          fi
+          curl -fsSL --retry 5 --retry-delay 5 "${APP_API_URL%/}/health/ready"

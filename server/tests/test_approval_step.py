@@ -1,11 +1,10 @@
 import json
 import os
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
-
 from server.db import load_analysis, load_traces, save_analysis
 from server.main import app
 from server.prompts import unwrap_untrusted_evidence

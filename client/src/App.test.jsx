@@ -83,18 +83,14 @@ describe("App end-to-end user workflows", () => {
         details: {},
       });
     });
-    expect(
-      screen.getByText("Planned research across 2 regions.")
-    ).toBeInTheDocument();
+    expect(screen.getByText("Planned research across 2 regions.")).toBeInTheDocument();
 
     await act(async () => {
       stream.emit("done", { status: "awaiting_approval" });
     });
 
     await waitFor(() =>
-      expect(
-        screen.getByText("Review & Approve Market-Entry Plan")
-      ).toBeInTheDocument()
+      expect(screen.getByText("Review & Approve Market-Entry Plan")).toBeInTheDocument()
     );
     expect(screen.getByText("82.50 / 100")).toBeInTheDocument();
     expect(screen.getByText("Market-Entry Report")).toBeInTheDocument();
@@ -139,9 +135,7 @@ describe("App end-to-end user workflows", () => {
 
     await user.click(screen.getByRole("button", { name: "Retry Connection" }));
 
-    await waitFor(() =>
-      expect(screen.getByText("API connected")).toBeInTheDocument()
-    );
+    await waitFor(() => expect(screen.getByText("API connected")).toBeInTheDocument());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -170,9 +164,7 @@ describe("App end-to-end user workflows", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(
-          "Your session expired or was revoked. Please sign in."
-        )
+        screen.getByText("Your session expired or was revoked. Please sign in.")
       ).toBeInTheDocument()
     );
   });
@@ -205,13 +197,13 @@ describe("App end-to-end user workflows", () => {
     await waitFor(() =>
       expect(screen.getByText("Decision Approved")).toBeInTheDocument()
     );
-    expect(screen.getByText("Live Research Trace — Deep Linked Product")).toBeInTheDocument();
+    expect(
+      screen.getByText("Live Research Trace — Deep Linked Product")
+    ).toBeInTheDocument();
     expect(window.location.pathname).toBe("/analyses/deep-id-42");
 
     await user.click(screen.getByRole("button", { name: /History \(2\)/ }));
-    await waitFor(() =>
-      expect(window.location.pathname).toBe("/history")
-    );
+    await waitFor(() => expect(window.location.pathname).toBe("/history"));
     expect(screen.getByText("Analysis History")).toBeInTheDocument();
 
     act(() => {
@@ -305,9 +297,7 @@ describe("App end-to-end user workflows", () => {
       });
     });
 
-    await waitFor(() =>
-      expect(screen.getByText("82.50 / 100")).toBeInTheDocument()
-    );
+    await waitFor(() => expect(screen.getByText("82.50 / 100")).toBeInTheDocument());
     expect(
       screen.getByText(
         /Scoring in progress \(1 of 2 regions complete\) — awaiting: Western Europe/
@@ -326,9 +316,7 @@ describe("App end-to-end user workflows", () => {
 
     const reconnectedStream =
       MockEventSource.instances[MockEventSource.instances.length - 1];
-    expect(reconnectedStream.url).toBe(
-      "/api/analyses/live-1/stream?after_seq=5"
-    );
+    expect(reconnectedStream.url).toBe("/api/analyses/live-1/stream?after_seq=5");
   });
 
   it("displays the server-reported total count in the History tab badge", async () => {

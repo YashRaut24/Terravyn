@@ -21,8 +21,7 @@ function buildOptimisticRegionScore(traceEvent) {
   const rawTopics = details.topic_scores ?? {};
   const topicScores = {};
   for (const [topic, weight] of Object.entries(TOPIC_WEIGHTS)) {
-    const scoreValue =
-      typeof rawTopics[topic] === "number" ? rawTopics[topic] : 0;
+    const scoreValue = typeof rawTopics[topic] === "number" ? rawTopics[topic] : 0;
     topicScores[topic] = {
       topic,
       score: scoreValue,
@@ -157,8 +156,7 @@ export function LiveTraceView({ analysis, onAnalysisUpdate, onTraceEvent }) {
     }
   }, [analysis.id, analysis.trace]);
 
-  const isActiveRun =
-    analysis.status === "pending" || analysis.status === "running";
+  const isActiveRun = analysis.status === "pending" || analysis.status === "running";
 
   useEffect(() => {
     if (!isActiveRun) {
@@ -208,17 +206,13 @@ export function LiveTraceView({ analysis, onAnalysisUpdate, onTraceEvent }) {
             const current = analysisRef.current;
             const optimisticScore = buildOptimisticRegionScore(traceEvent);
             if (optimisticScore) {
-              const existingState =
-                current.agent_states?.[traceEvent.region] ?? {
-                  region: traceEvent.region,
-                  status: traceEvent.details?.status ?? "completed",
-                  findings: [],
-                  open_gaps: [],
-                };
-              const nextTrace = mergeTraceEvents(
-                current.trace ?? [],
-                [traceEvent]
-              );
+              const existingState = current.agent_states?.[traceEvent.region] ?? {
+                region: traceEvent.region,
+                status: traceEvent.details?.status ?? "completed",
+                findings: [],
+                open_gaps: [],
+              };
+              const nextTrace = mergeTraceEvents(current.trace ?? [], [traceEvent]);
               onAnalysisUpdate({
                 ...current,
                 agent_states: {
@@ -449,9 +443,7 @@ export function LiveTraceView({ analysis, onAnalysisUpdate, onTraceEvent }) {
           </p>
         ) : (
           <div className="empty-state-row">
-            <p className="empty-state">
-              No trace events match the current filter.
-            </p>
+            <p className="empty-state">No trace events match the current filter.</p>
             <button
               type="button"
               className="btn-secondary btn-sm"
@@ -475,12 +467,8 @@ export function LiveTraceView({ analysis, onAnalysisUpdate, onTraceEvent }) {
                     {item.kind}
                   </span>
                   <span className="trace-stage">{item.stage}</span>
-                  {item.region && (
-                    <span className="trace-meta-tag">{item.region}</span>
-                  )}
-                  {item.topic && (
-                    <span className="trace-meta-tag">{item.topic}</span>
-                  )}
+                  {item.region && <span className="trace-meta-tag">{item.region}</span>}
+                  {item.topic && <span className="trace-meta-tag">{item.topic}</span>}
                 </div>
                 <time className="trace-time" dateTime={item.timestamp}>
                   {formatTime(item.timestamp)}
