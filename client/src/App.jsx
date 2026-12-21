@@ -55,6 +55,12 @@ const LegalPage = lazy(() =>
   }))
 );
 
+const DemoSandboxPage = lazy(() =>
+  import("./components/DemoSandboxPage").then((mod) => ({
+    default: mod.DemoSandboxPage,
+  }))
+);
+
 function normalizePathname(pathname) {
   const raw = String(pathname || "/").trim();
   if (!raw || raw === "/") return "/";
@@ -80,6 +86,9 @@ export function parseAppRoute(pathname) {
   }
   if (normalized === "/privacy") {
     return { page: "privacy", analysisId: null };
+  }
+  if (normalized === "/demo") {
+    return { page: "demo", analysisId: null };
   }
   const match = normalized.match(/^\/analyses\/([^/]+)$/);
   if (match) {
@@ -559,6 +568,12 @@ export function App() {
     navigateHistory(nextPath);
   }, []);
 
+  const openDemoPage = useCallback(() => {
+    setPage("demo");
+    setCurrentPath("/demo");
+    navigateHistory("/demo");
+  }, []);
+
   const handleAccountDeleted = useCallback(() => {
     setUser(null);
     setAnalyses([]);
@@ -708,7 +723,24 @@ export function App() {
           </div>
         )}
 
-        {page === "terms" || page === "privacy" ? (
+        {page === "demo" ? (
+          <Suspense
+            fallback={
+              <section className="card">
+                <div className="state-banner state-banner--loading" role="status">
+                  <span className="spinner" aria-hidden="true" />
+                  <span>Loading guest demo sandbox...</span>
+                </div>
+              </section>
+            }
+          >
+            <DemoSandboxPage
+              onBack={openWorkspaceTab}
+              onSignUp={user ? undefined : openWorkspaceTab}
+              onNotify={pushToast}
+            />
+          </Suspense>
+        ) : page === "terms" || page === "privacy" ? (
           <Suspense
             fallback={
               <section className="card">
@@ -740,6 +772,7 @@ export function App() {
               onAuthenticated={handleAuthenticated}
               notice={sessionNotice}
               onOpenLegal={openLegalPage}
+              onOpenDemo={openDemoPage}
             />
           )
         ) : page === "account" ? (

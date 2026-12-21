@@ -68,7 +68,12 @@ const SAMPLE_TRACE = [
   },
 ];
 
-export function LandingPage({ onAuthenticated, notice = null, onOpenLegal = null }) {
+export function LandingPage({
+  onAuthenticated,
+  notice = null,
+  onOpenLegal = null,
+  onOpenDemo = null,
+}) {
   const [previewTab, setPreviewTab] = useState("scores");
   const authSectionRef = useRef(null);
   const previewSectionRef = useRef(null);
@@ -99,6 +104,11 @@ export function LandingPage({ onAuthenticated, notice = null, onOpenLegal = null
             <button type="button" className="btn-primary" onClick={scrollToAuth}>
               Get Started Free
             </button>
+            {onOpenDemo && (
+              <button type="button" className="btn-secondary" onClick={onOpenDemo}>
+                Try Read-Only Demo
+              </button>
+            )}
             <button type="button" className="btn-secondary" onClick={scrollToPreview}>
               Explore Sample Output
             </button>
@@ -279,6 +289,14 @@ export function LandingPage({ onAuthenticated, notice = null, onOpenLegal = null
               </li>
             ))}
           </ol>
+        )}
+
+        {onOpenDemo && (
+          <div className="landing-preview-footer">
+            <button type="button" className="btn-secondary" onClick={onOpenDemo}>
+              Open Full Interactive Sandbox →
+            </button>
+          </div>
         )}
       </section>
 

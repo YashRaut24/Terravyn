@@ -565,4 +565,35 @@ describe("App end-to-end user workflows", () => {
       screen.queryByText("Launch your first market-entry analysis")
     ).not.toBeInTheDocument();
   });
+
+  it("opens the read-only guest demo sandbox without authentication", async () => {
+    window.localStorage.clear();
+    window.history.replaceState({}, "", "/");
+    const user = userEvent.setup();
+    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
+    vi.spyOn(api, "getCurrentUser").mockRejectedValueOnce({
+      response: { status: 401 },
+    });
+
+    render(<App />);
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Try Read-Only Demo" })
+      ).toBeInTheDocument()
+    );
+
+    await user.click(screen.getByRole("button", { name: "Try Read-Only Demo" }));
+    await waitFor(() =>
+      expect(screen.getByText("Read-Only Guest Sandbox")).toBeInTheDocument()
+    );
+    expect(window.location.pathname).toBe("/demo");
+    expect(screen.getByText("84.20 / 100")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Back to Home" }));
+    await waitFor(() =>
+      expect(screen.getByText("Sign In to Terravyn")).toBeInTheDocument()
+    );
+    expect(window.location.pathname).toBe("/");
+  });
 });
