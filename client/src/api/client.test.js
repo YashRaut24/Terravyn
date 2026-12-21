@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   apiClient,
   getAnalysisStreamUrl,
+  getObservability,
   loginUser,
   logoutUser,
   registerUser,
@@ -112,5 +113,15 @@ describe("api/client", () => {
     expect(getAnalysisStreamUrl("id-1", 4)).toBe(
       "/api/analyses/id-1/stream?after_seq=4"
     );
+  });
+
+  it("requests canonical /api/v1/analyses/observability endpoint", async () => {
+    const getSpy = vi
+      .spyOn(apiClient, "get")
+      .mockResolvedValueOnce({ data: { total_analyses: 2 } });
+
+    const res = await getObservability();
+    expect(res).toEqual({ total_analyses: 2 });
+    expect(getSpy).toHaveBeenCalledWith("/api/v1/analyses/observability");
   });
 });

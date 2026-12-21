@@ -49,6 +49,24 @@ export function ObservabilityPage() {
       ? `${((summary.completed_analyses / summary.total_analyses) * 100).toFixed(0)}%`
       : "—";
 
+  const totalRuns = Number(summary?.total_analyses ?? 0);
+  const completedRuns = Number(summary?.completed_analyses ?? 0);
+  const failedRuns = Number(summary?.failed_analyses ?? 0);
+  const otherRuns = Math.max(0, totalRuns - completedRuns - failedRuns);
+  const completedPct = totalRuns > 0 ? (completedRuns / totalRuns) * 100 : 0;
+  const failedPct = totalRuns > 0 ? (failedRuns / totalRuns) * 100 : 0;
+  const otherPct = totalRuns > 0 ? (otherRuns / totalRuns) * 100 : 0;
+
+  const totalTokens = Number(summary?.total_tokens ?? 0);
+  const promptTokens = Number(summary?.total_prompt_tokens ?? 0);
+  const completionTokens = Number(summary?.total_completion_tokens ?? 0);
+  const promptPct = totalTokens > 0 ? (promptTokens / totalTokens) * 100 : 0;
+  const completionPct = totalTokens > 0 ? (completionTokens / totalTokens) * 100 : 0;
+
+  const avgCostPerRun =
+    totalRuns > 0 ? Number(summary?.total_estimated_cost_usd ?? 0) / totalRuns : 0;
+  const avgTokensPerRun = totalRuns > 0 ? Math.round(totalTokens / totalRuns) : 0;
+
   return (
     <section className="card" aria-label="Usage and observability">
       <div className="section-header observability-header">
@@ -113,6 +131,9 @@ export function ObservabilityPage() {
               <strong className="metric-value">
                 {formatCostUsd(summary.total_estimated_cost_usd)}
               </strong>
+              <span className="metric-sub">
+                {totalRuns > 0 ? `${formatCostUsd(avgCostPerRun)} avg / run` : "—"}
+              </span>
             </div>
             <div className="metric-box">
               <span className="metric-label">Total LLM Calls</span>
@@ -126,8 +147,9 @@ export function ObservabilityPage() {
                 {formatNumber(summary.total_tokens)}
               </strong>
               <span className="metric-sub">
-                {formatNumber(summary.total_prompt_tokens)} prompt ·{" "}
-                {formatNumber(summary.total_completion_tokens)} completion
+                {totalRuns > 0
+                  ? `${formatNumber(avgTokensPerRun)} avg / run`
+                  : `${formatNumber(summary.total_prompt_tokens)} prompt · ${formatNumber(summary.total_completion_tokens)} completion`}
               </span>
             </div>
             <div className="metric-box">
@@ -149,6 +171,97 @@ export function ObservabilityPage() {
               </strong>
             </div>
           </div>
+
+          {summary.total_analyses > 0 && (
+            <div className="observability-breakdowns">
+              <div className="breakdown-card">
+                <div className="breakdown-head">
+                  <h3>Run Outcomes</h3>
+                  <span className="muted-text">{formatNumber(totalRuns)} total</span>
+                </div>
+                <div
+                  className="stacked-bar"
+                  role="img"
+                  aria-label={`Completed ${completedPct.toFixed(0)}%, Failed ${failedPct.toFixed(0)}%, Other ${otherPct.toFixed(0)}%`}
+                >
+                  {completedPct > 0 && (
+                    <span
+                      className="stacked-bar__seg stacked-bar__seg--ok"
+                      style={{ width: `${completedPct}%` }}
+                    />
+                  )}
+                  {failedPct > 0 && (
+                    <span
+                      className="stacked-bar__seg stacked-bar__seg--fail"
+                      style={{ width: `${failedPct}%` }}
+                    />
+                  )}
+                  {otherPct > 0 && (
+                    <span
+                      className="stacked-bar__seg stacked-bar__seg--other"
+                      style={{ width: `${otherPct}%` }}
+                    />
+                  )}
+                </div>
+                <div className="breakdown-legend">
+                  <span>
+                    <i className="legend-dot legend-dot--ok" aria-hidden="true" />
+                    Completed: {formatNumber(completedRuns)} ({completedPct.toFixed(0)}
+                    %)
+                  </span>
+                  <span>
+                    <i className="legend-dot legend-dot--fail" aria-hidden="true" />
+                    Failed: {formatNumber(failedRuns)} ({failedPct.toFixed(0)}%)
+                  </span>
+                  {otherRuns > 0 && (
+                    <span>
+                      <i className="legend-dot legend-dot--other" aria-hidden="true" />
+                      Active / Other: {formatNumber(otherRuns)} ({otherPct.toFixed(0)}%)
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="breakdown-card">
+                <div className="breakdown-head">
+                  <h3>Token Mix</h3>
+                  <span className="muted-text">{formatNumber(totalTokens)} tokens</span>
+                </div>
+                <div
+                  className="stacked-bar"
+                  role="img"
+                  aria-label={`Prompt tokens ${promptPct.toFixed(0)}%, Completion tokens ${completionPct.toFixed(0)}%`}
+                >
+                  {promptPct > 0 && (
+                    <span
+                      className="stacked-bar__seg stacked-bar__seg--prompt"
+                      style={{ width: `${promptPct}%` }}
+                    />
+                  )}
+                  {completionPct > 0 && (
+                    <span
+                      className="stacked-bar__seg stacked-bar__seg--completion"
+                      style={{ width: `${completionPct}%` }}
+                    />
+                  )}
+                </div>
+                <div className="breakdown-legend">
+                  <span>
+                    <i className="legend-dot legend-dot--prompt" aria-hidden="true" />
+                    Prompt: {formatNumber(promptTokens)} ({promptPct.toFixed(0)}%)
+                  </span>
+                  <span>
+                    <i
+                      className="legend-dot legend-dot--completion"
+                      aria-hidden="true"
+                    />
+                    Completion: {formatNumber(completionTokens)} (
+                    {completionPct.toFixed(0)}%)
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {summary.total_analyses === 0 && (
             <p className="empty-state">

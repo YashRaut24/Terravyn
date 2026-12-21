@@ -101,7 +101,7 @@ export async function listAnalyses(params) {
 }
 
 export async function getObservability() {
-  const { data } = await apiClient.get("/api/analyses/observability");
+  const { data } = await apiClient.get("/api/v1/analyses/observability");
   return data;
 }
 

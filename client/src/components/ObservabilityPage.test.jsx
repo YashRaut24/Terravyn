@@ -35,6 +35,14 @@ describe("ObservabilityPage", () => {
     expect(screen.getByText("4.25 s")).toBeInTheDocument();
     expect(screen.getByText("680 ms")).toBeInTheDocument();
     expect(screen.getByText("19")).toBeInTheDocument();
+    expect(screen.getByText("Run Outcomes")).toBeInTheDocument();
+    expect(screen.getByText("Token Mix")).toBeInTheDocument();
+    expect(screen.getByText(/Completed: 8 \(80%\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Failed: 2 \(20%\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Prompt: 12,000 \(78%\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Completion: 3,400 \(22%\)/)).toBeInTheDocument();
+    expect(screen.getByText(/\$0\.0123 avg \/ run/)).toBeInTheDocument();
+    expect(screen.getByText(/1,540 avg \/ run/)).toBeInTheDocument();
   });
 
   it("shows empty state when no runs exist and handles error retry", async () => {
