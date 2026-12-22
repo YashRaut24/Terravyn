@@ -7,6 +7,7 @@ import {
   listAnalyses,
 } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
+import { CompareAnalysesView } from "./CompareAnalysesView";
 
 const STATUS_OPTIONS = [
   "all",
@@ -62,7 +63,21 @@ export function HistoryPage({
   const [openingId, setOpeningId] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [compareIds, setCompareIds] = useState([]);
+  const [showCompare, setShowCompare] = useState(false);
   const [error, setError] = useState(null);
+
+  function toggleCompareSelection(analysisId) {
+    setCompareIds((prev) => {
+      if (prev.includes(analysisId)) {
+        return prev.filter((id) => id !== analysisId);
+      }
+      if (prev.length >= 2) {
+        return [prev[1], analysisId];
+      }
+      return [...prev, analysisId];
+    });
+  }
 
   async function refreshHistory(nextStatus = statusFilter) {
     setLoading(true);
@@ -183,24 +198,46 @@ export function HistoryPage({
     }
   }
 
+  if (showCompare && analyses.length >= 2) {
+    return (
+      <CompareAnalysesView
+        analyses={analyses}
+        initialLeftId={compareIds[0] ?? analyses[1]?.id}
+        initialRightId={compareIds[1] ?? analyses[0]?.id}
+        onClose={() => setShowCompare(false)}
+      />
+    );
+  }
+
   return (
     <section className="card" aria-label="Analysis history">
       <div className="history-header">
         <div>
           <h2>Analysis History</h2>
           <p className="muted-text">
-            Browse saved analyses, filter by approval status, and reopen any report or
-            trace.
+            Browse saved analyses, filter by approval status, and reopen or compare any
+            two runs.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() => void refreshHistory(statusFilter)}
-          disabled={loading}
-        >
-          {loading ? "Refreshing..." : "Refresh"}
-        </button>
+        <div className="compare-header-actions">
+          {analyses.length >= 2 && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setShowCompare(true)}
+            >
+              {compareIds.length === 2 ? "Compare Selected (2)" : "Compare Runs"}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => void refreshHistory(statusFilter)}
+            disabled={loading}
+          >
+            {loading ? "Refreshing..." : "Refresh"}
+          </button>
+        </div>
       </div>
 
       <div className="history-controls">
@@ -305,6 +342,16 @@ export function HistoryPage({
                   </div>
 
                   <div className="history-card-actions">
+                    {analyses.length >= 2 && (
+                      <button
+                        type="button"
+                        aria-pressed={compareIds.includes(item.id)}
+                        className={`chip ${compareIds.includes(item.id) ? "chip--selected" : ""}`}
+                        onClick={() => toggleCompareSelection(item.id)}
+                      >
+                        {compareIds.includes(item.id) ? "Selected" : "Diff"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn-primary"

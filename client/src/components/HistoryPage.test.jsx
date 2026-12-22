@@ -119,4 +119,46 @@ describe("HistoryPage", () => {
     expect(deleteSpy).toHaveBeenCalledWith("a-done");
     expect(onAnalysisDeleted).toHaveBeenCalledWith("a-done");
   });
+
+  it("selects two runs and opens the v1 vs v2 diff view", async () => {
+    const user = userEvent.setup();
+    const r1 = makeAnalysis({
+      id: "diff-1",
+      product: "Trail Bottle v1",
+      price_band: "mid-range",
+      status: "approved",
+    });
+    const r2 = makeAnalysis({
+      id: "diff-2",
+      product: "Trail Bottle v2",
+      price_band: "premium",
+      status: "awaiting_approval",
+    });
+    vi.spyOn(api, "listAnalyses").mockResolvedValue({
+      items: [r2, r1],
+      next_cursor: null,
+      has_more: false,
+    });
+
+    render(
+      <HistoryPage
+        analyses={[r2, r1]}
+        selectedId={null}
+        onAnalysesLoaded={vi.fn()}
+        onSelectAnalysis={vi.fn()}
+        onAnalysisUpdated={vi.fn()}
+        onAnalysisDeleted={vi.fn()}
+      />
+    );
+
+    const diffButtons = await screen.findAllByRole("button", { name: "Diff" });
+    await user.click(diffButtons[0]);
+    await user.click(diffButtons[1]);
+
+    await user.click(screen.getByRole("button", { name: "Compare Selected (2)" }));
+    expect(screen.getByText("Compare Runs (v1 vs v2 Diff)")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Back to History" }));
+    expect(screen.getByText("Analysis History")).toBeInTheDocument();
+  });
 });
