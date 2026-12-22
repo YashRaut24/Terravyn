@@ -73,8 +73,15 @@
 }
 
 @media (max-width: 640px) {
-  .dashboard-kpi-grid,
+  .dashboard-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .dashboard-quick-grid {
     grid-template-columns: 1fr;
+  }
+
+  .dashboard-kpi-value {
+    font-size: 1.25rem;
   }
 }

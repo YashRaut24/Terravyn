@@ -1,8 +1,8 @@
 .app-footer {
   width: 100%;
-  max-width: 1120px;
-  margin: 2.5rem auto 0;
-  padding: var(--space-4) var(--space-5) var(--space-6);
+  max-width: none;
+  margin: 2.5rem 0 0;
+  padding: var(--space-4) clamp(1rem, 2.5vw, 2.5rem) var(--space-6);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -32,6 +32,12 @@
 
 @media (max-width: 640px) {
   .app-footer {
+    flex-direction: column;
+    align-items: flex-start;
     padding: var(--space-4) var(--space-3) var(--space-5);
+  }
+
+  .footer-links {
+    gap: var(--space-3);
   }
 }

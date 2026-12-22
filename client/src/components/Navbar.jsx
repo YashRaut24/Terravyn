@@ -136,10 +136,7 @@ export function Navbar({ totalAnalysesCount = null }) {
               </button>
             </>
           ) : (
-            <div
-              className="navbar-desktop-only"
-              style={{ display: "flex", gap: "0.4rem" }}
-            >
+            <div className="navbar-guest-actions navbar-desktop-only">
               <Link to="/login" className="btn-secondary btn-sm">
                 Log In
               </Link>
@@ -180,6 +177,12 @@ export function Navbar({ totalAnalysesCount = null }) {
               {item.label}
             </Link>
           ))}
+          {user && (
+            <div className="navbar-mobile-user">
+              <strong>{user.name}</strong>
+              <span>{user.email}</span>
+            </div>
+          )}
           <div className="navbar-mobile-footer">
             <span className={pillClass}>{statusText}</span>
             {user ? (
@@ -192,7 +195,7 @@ export function Navbar({ totalAnalysesCount = null }) {
                 {signingOut ? "Signing out..." : "Sign Out"}
               </button>
             ) : (
-              <div style={{ display: "flex", gap: "0.5rem" }}>
+              <div className="navbar-mobile-auth-btns">
                 <Link
                   to="/login"
                   className="btn-secondary btn-sm"

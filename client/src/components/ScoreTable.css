@@ -76,6 +76,7 @@
 .score-table-wrap {
   margin-top: 1rem;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .score-table {

@@ -94,9 +94,12 @@
   box-sizing: border-box;
 }
 
+html,
 body {
   margin: 0;
+  width: 100%;
   min-height: 100vh;
+  overflow-x: hidden;
   background-color: var(--color-bg);
   color: var(--color-text);
 }
@@ -680,11 +683,60 @@ a {
 }
 
 @media (max-width: 640px) {
+  .card {
+    margin-top: var(--space-4);
+    padding: var(--space-4);
+    border-radius: var(--radius-md);
+  }
+
+  .page-header {
+    flex-direction: column;
+    align-items: stretch;
+    margin-top: var(--space-4);
+  }
+
+  .page-header h1,
+  .page-header h2 {
+    font-size: 1.3rem;
+  }
+
+  .page-header-actions {
+    width: 100%;
+  }
+
+  .page-header-actions .btn-primary,
+  .page-header-actions .btn-secondary {
+    flex: 1;
+  }
+
   .form-grid {
     grid-template-columns: 1fr;
   }
 
   .inline-add {
     flex-direction: column;
+  }
+
+  .form-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .analysis-list-button {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+
+  .error-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .btn-primary,
+  .btn-secondary,
+  .btn-warning,
+  .btn-danger {
+    min-height: 40px;
   }
 }

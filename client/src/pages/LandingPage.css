@@ -163,7 +163,25 @@
 }
 
 @media (max-width: 640px) {
+  .landing-hero {
+    padding: var(--space-4);
+  }
+
+  .landing-hero-title {
+    font-size: 1.45rem;
+  }
+
+  .landing-hero-actions .btn-primary,
+  .landing-hero-actions .btn-secondary {
+    flex: 1 1 100%;
+  }
+
   .landing-steps {
     grid-template-columns: 1fr;
+  }
+
+  .landing-cta-band {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
