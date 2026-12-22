@@ -4,6 +4,7 @@ import os
 import secrets
 import threading
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 from fastapi import Depends, HTTPException, Request, Response, status
 from pymongo.database import Database
@@ -162,6 +163,7 @@ def create_session(db: Database, user_id: str) -> str:
     expires_at = now + timedelta(hours=get_session_ttl_hours())
     db[SESSIONS_COLLECTION].insert_one(
         {
+            "session_id": str(uuid4()),
             "token_hash": hash_session_token(raw_token),
             "user_id": user_id,
             "created_at": now,
@@ -206,6 +208,107 @@ def revoke_all_user_sessions(db: Database, user_id: str) -> int:
     """Revoke every active session owned by a user."""
     result = db[SESSIONS_COLLECTION].delete_many({"user_id": user_id})
     return int(getattr(result, "deleted_count", 0) or 0)
+
+
+def update_user_name(db: Database, user_id: str, new_name: str) -> UserPublic | None:
+    """Update a user's display name and return the updated public profile."""
+    cleaned = new_name.strip()
+    if len(cleaned) < 2:
+        raise ValueError("Name must be at least 2 characters long.")
+    db[USERS_COLLECTION].update_one({"id": user_id}, {"$set": {"name": cleaned}})
+    doc = db[USERS_COLLECTION].find_one({"id": user_id})
+    if doc is None:
+        return None
+    return _to_public_user(_deserialize_user(doc))
+
+
+def change_user_password(
+    db: Database,
+    *,
+    user_id: str,
+    current_password: str,
+    new_password: str,
+    keep_token_hash: str | None = None,
+) -> bool:
+    """Verify current password, update hash, and revoke all other active sessions."""
+    user_doc = db[USERS_COLLECTION].find_one({"id": user_id})
+    if user_doc is None:
+        return False
+    record = _deserialize_user(user_doc)
+    if not verify_password(current_password, record.password_hash):
+        return False
+    db[USERS_COLLECTION].update_one(
+        {"id": user_id},
+        {"$set": {"password_hash": hash_password(new_password)}},
+    )
+    if keep_token_hash:
+        revoke_other_user_sessions(db, user_id=user_id, keep_token_hash=keep_token_hash)
+    else:
+        revoke_all_user_sessions(db, user_id)
+    return True
+
+
+def list_user_sessions(
+    db: Database,
+    *,
+    user_id: str,
+    current_token_hash: str,
+) -> list[dict[str, object]]:
+    """List active (non-expired) sessions without exposing raw tokens or full hashes."""
+    now = datetime.now(UTC)
+    items: list[dict[str, object]] = []
+    for doc in db[SESSIONS_COLLECTION].find({"user_id": user_id}):
+        expires_at = _parse_expiry(doc.get("expires_at"))
+        created_at = _parse_expiry(doc.get("created_at"))
+        if expires_at is None or expires_at <= now or created_at is None:
+            continue
+        token_hash = str(doc.get("token_hash", ""))
+        sid = str(doc.get("session_id") or token_hash[:16])
+        items.append(
+            {
+                "id": sid,
+                "created_at": created_at,
+                "expires_at": expires_at,
+                "is_current": hmac.compare_digest(token_hash, current_token_hash),
+            }
+        )
+    items.sort(
+        key=lambda item: (bool(item["is_current"]), str(item["created_at"])),
+        reverse=True,
+    )
+    return items
+
+
+def revoke_user_session_by_id(
+    db: Database,
+    *,
+    user_id: str,
+    session_id: str,
+) -> bool:
+    """Revoke a specific session owned by the user using its opaque session_id."""
+    for doc in db[SESSIONS_COLLECTION].find({"user_id": user_id}):
+        token_hash = str(doc.get("token_hash", ""))
+        sid = str(doc.get("session_id") or token_hash[:16])
+        if hmac.compare_digest(sid, session_id):
+            res = db[SESSIONS_COLLECTION].delete_one({"token_hash": token_hash})
+            return bool(getattr(res, "deleted_count", 0) > 0)
+    return False
+
+
+def revoke_other_user_sessions(
+    db: Database,
+    *,
+    user_id: str,
+    keep_token_hash: str,
+) -> int:
+    """Revoke all active sessions for the user except the current one."""
+    removed = 0
+    for doc in list(db[SESSIONS_COLLECTION].find({"user_id": user_id})):
+        token_hash = str(doc.get("token_hash", ""))
+        if not hmac.compare_digest(token_hash, keep_token_hash):
+            res = db[SESSIONS_COLLECTION].delete_one({"token_hash": token_hash})
+            removed += int(getattr(res, "deleted_count", 0) or 0)
+    return removed
 
 
 def create_action_token(

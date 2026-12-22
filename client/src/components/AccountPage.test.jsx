@@ -89,4 +89,88 @@ describe("AccountPage", () => {
     );
     await waitFor(() => expect(onAccountDeleted).toHaveBeenCalledTimes(1));
   });
+
+  it("updates display name, changes password, displays quota, and revokes sessions", async () => {
+    const user = userEvent.setup();
+    const accountUser = makeUser({ name: "Alex Old", email_verified: true });
+    const onUserUpdated = vi.fn();
+
+    vi.spyOn(api, "getUserQuota").mockResolvedValueOnce({
+      window_seconds: 3600,
+      buckets: [
+        {
+          scope: "create_analysis",
+          used: 3,
+          limit: 10,
+          remaining: 7,
+          window_seconds: 3600,
+        },
+        {
+          scope: "what_if_pricing",
+          used: 1,
+          limit: 20,
+          remaining: 19,
+          window_seconds: 3600,
+        },
+      ],
+    });
+    vi.spyOn(api, "listActiveSessions").mockResolvedValueOnce([
+      {
+        id: "sess-curr-1111",
+        created_at: "2026-12-22T09:00:00Z",
+        expires_at: "2026-12-29T09:00:00Z",
+        is_current: true,
+      },
+      {
+        id: "sess-other-2222",
+        created_at: "2026-12-21T09:00:00Z",
+        expires_at: "2026-12-28T09:00:00Z",
+        is_current: false,
+      },
+    ]);
+    const nameSpy = vi
+      .spyOn(api, "updateProfileName")
+      .mockResolvedValueOnce({ ...accountUser, name: "Alex New" });
+    const pwSpy = vi.spyOn(api, "changePassword").mockResolvedValueOnce({
+      status: "password_changed",
+      message: "Password updated. All other active sessions have been revoked.",
+    });
+    const revokeSpy = vi
+      .spyOn(api, "revokeSession")
+      .mockResolvedValueOnce({ status: "revoked", id: "sess-other-2222" });
+
+    render(
+      <AccountPage
+        user={accountUser}
+        onUserUpdated={onUserUpdated}
+        onAccountDeleted={vi.fn()}
+        onNotify={vi.fn()}
+      />
+    );
+
+    await waitFor(() =>
+      expect(screen.getByText("3 / 10 used (7 left)")).toBeInTheDocument()
+    );
+    expect(screen.getByText("1 / 20 used (19 left)")).toBeInTheDocument();
+    expect(screen.getByText("Current")).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText("Full Name"));
+    await user.type(screen.getByLabelText("Full Name"), "Alex New");
+    await user.click(screen.getByRole("button", { name: "Save Name" }));
+    await waitFor(() => expect(nameSpy).toHaveBeenCalledWith("Alex New"));
+    expect(onUserUpdated).toHaveBeenCalledWith({ ...accountUser, name: "Alex New" });
+
+    await user.click(screen.getByRole("button", { name: "Revoke" }));
+    await waitFor(() => expect(revokeSpy).toHaveBeenCalledWith("sess-other-2222"));
+
+    await user.type(screen.getByLabelText("Current Password"), "OldPass123!");
+    await user.type(screen.getByLabelText("New Password"), "NewPass456!");
+    await user.click(screen.getByRole("button", { name: "Update Password" }));
+    await waitFor(() =>
+      expect(pwSpy).toHaveBeenCalledWith({
+        currentPassword: "OldPass123!",
+        newPassword: "NewPass456!",
+      })
+    );
+  });
 });

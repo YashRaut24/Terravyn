@@ -486,6 +486,43 @@ class AnalysisFeedbackResponse(Schema):
     claim_disputes: dict[str, ClaimDisputeRecord] = Field(default_factory=dict)
 
 
+class UpdateProfileRequest(Schema):
+    name: str = Field(min_length=2, max_length=100)
+
+    @field_validator("name")
+    @classmethod
+    def _strip_profile_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Name must be at least 2 characters long")
+        return cleaned
+
+
+class ChangePasswordRequest(Schema):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class SessionSummary(Schema):
+    id: str
+    created_at: datetime
+    expires_at: datetime
+    is_current: bool = False
+
+
+class QuotaBucketStatus(Schema):
+    scope: str
+    used: int
+    limit: int
+    remaining: int
+    window_seconds: int
+
+
+class UserQuotaResponse(Schema):
+    window_seconds: int
+    buckets: list[QuotaBucketStatus]
+
+
 class ShareLinkListItem(Schema):
     id: str
     analysis_id: str

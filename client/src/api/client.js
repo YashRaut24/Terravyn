@@ -90,6 +90,41 @@ export async function deleteUserAccount(password) {
   return data;
 }
 
+export async function updateProfileName(name) {
+  const { data } = await apiClient.patch("/api/v1/auth/profile", { name });
+  return data;
+}
+
+export async function changePassword({ currentPassword, newPassword }) {
+  const { data } = await apiClient.post("/api/v1/auth/change-password", {
+    current_password: currentPassword,
+    new_password: newPassword,
+  });
+  return data;
+}
+
+export async function getUserQuota() {
+  const { data } = await apiClient.get("/api/v1/auth/quota");
+  return data;
+}
+
+export async function listActiveSessions() {
+  const { data } = await apiClient.get("/api/v1/auth/sessions");
+  return data;
+}
+
+export async function revokeSession(sessionId) {
+  const { data } = await apiClient.delete(
+    `/api/v1/auth/sessions/${encodeURIComponent(sessionId)}`
+  );
+  return data;
+}
+
+export async function revokeOtherSessions() {
+  const { data } = await apiClient.post("/api/v1/auth/sessions/revoke-others");
+  return data;
+}
+
 export async function createAnalysis(payload) {
   const { data } = await apiClient.post("/api/analyses", payload);
   return data;

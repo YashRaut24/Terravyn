@@ -2510,6 +2510,34 @@ body {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.quota-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.session-list {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.session-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+
 .app-footer {
   display: flex;
   justify-content: space-between;
@@ -2777,6 +2805,7 @@ body {
 }
 
 @media (max-width: 640px) {
+  .quota-grid,
   .quality-metrics-grid,
   .compare-selectors,
   .weights-slider-grid,

@@ -141,6 +141,12 @@ class SlidingWindowRateLimiter:
                 bucket.append(now)
             return True, None
 
+    def get_count(self, key: str, window_seconds: int) -> int:
+        """Return current active hit count in window without consuming quota."""
+        with self._lock:
+            bucket = self._prune(key, self._clock(), window_seconds)
+            return len(bucket) if bucket is not None else 0
+
 
 class MongoSlidingWindowRateLimiter:
     """Multi-replica MongoDB-backed weighted sliding-window rate limiter with TTL."""
@@ -227,6 +233,21 @@ class MongoSlidingWindowRateLimiter:
             return False, retry_after
 
         return True, None
+
+    def get_count(self, key: str, window_seconds: int) -> int:
+        """Return weighted sliding-window count without incrementing any bucket."""
+        now = self._clock()
+        window_slot = int(now // window_seconds)
+        elapsed_in_window = now - (window_slot * window_seconds)
+        prev_weight = max(0.0, 1.0 - (elapsed_in_window / window_seconds))
+        prev_doc = self._collection.find_one({"bucket_key": f"{key}:{window_slot - 1}"})
+        curr_doc = self._collection.find_one({"bucket_key": f"{key}:{window_slot}"})
+        prev_count = max(0, int((prev_doc or {}).get("count", 0)))
+        curr_count = max(0, int((curr_doc or {}).get("count", 0)))
+        return min(
+            max(0, math.floor((prev_count * prev_weight) + curr_count + 1e-9)),
+            prev_count + curr_count,
+        )
 
 
 def get_rate_limiter(request: Request) -> RateLimiter:
@@ -431,3 +452,41 @@ def enforce_what_if_rate_limit(
         ip_env="RATE_LIMIT_WHATIF_IP",
         default_ip_limit=DEFAULT_WHATIF_IP_LIMIT,
     )
+
+
+def get_user_quota_status(user_id: str, limiter: RateLimiter) -> dict[str, object]:
+    """Return current per-user usage vs configured rate-limit quotas."""
+    window_seconds = _parse_positive_int(
+        "RATE_LIMIT_WINDOW_SECONDS",
+        DEFAULT_WINDOW_SECONDS,
+    )
+    create_limit = _parse_positive_int("RATE_LIMIT_CREATE_USER", DEFAULT_CREATE_USER_LIMIT)
+    whatif_limit = _parse_positive_int("RATE_LIMIT_WHATIF_USER", DEFAULT_WHATIF_USER_LIMIT)
+
+    def _read_count(key: str) -> int:
+        getter = getattr(limiter, "get_count", None)
+        if callable(getter):
+            return int(getter(key, window_seconds))
+        return 0
+
+    create_used = _read_count(f"user:create_analysis:{user_id}")
+    whatif_used = _read_count(f"user:what_if_pricing:{user_id}")
+    return {
+        "window_seconds": window_seconds,
+        "buckets": [
+            {
+                "scope": "create_analysis",
+                "used": create_used,
+                "limit": create_limit,
+                "remaining": max(0, create_limit - create_used),
+                "window_seconds": window_seconds,
+            },
+            {
+                "scope": "what_if_pricing",
+                "used": whatif_used,
+                "limit": whatif_limit,
+                "remaining": max(0, whatif_limit - whatif_used),
+                "window_seconds": window_seconds,
+            },
+        ],
+    }

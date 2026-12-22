@@ -1,9 +1,15 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
+  changePassword,
   deleteUserAccount,
   exportUserData,
+  getUserQuota,
+  listActiveSessions,
   requestEmailVerification,
+  revokeOtherSessions,
+  revokeSession,
+  updateProfileName,
   verifyEmailToken,
 } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
@@ -15,7 +21,42 @@ function formatDate(iso) {
   return parsed.toLocaleString();
 }
 
+function formatScopeLabel(scope) {
+  if (scope === "create_analysis") return "New Analyses & Reruns";
+  if (scope === "what_if_pricing") return "What-If Pricing Simulations";
+  return scope;
+}
+
+function formatWindow(seconds) {
+  const s = Number(seconds ?? 3600);
+  if (s >= 3600 && s % 3600 === 0) {
+    const hours = s / 3600;
+    return hours === 1 ? "per hour" : `per ${hours} hours`;
+  }
+  if (s >= 60) {
+    return `per ${Math.round(s / 60)} min`;
+  }
+  return `per ${s}s`;
+}
+
 export function AccountPage({ user, onUserUpdated, onAccountDeleted, onNotify }) {
+  const [nameInput, setNameInput] = useState(user.name ?? "");
+  const [savingName, setSavingName] = useState(false);
+  const [nameMessage, setNameMessage] = useState(null);
+  const [nameError, setNameError] = useState(null);
+
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordMessage, setPasswordMessage] = useState(null);
+  const [passwordError, setPasswordError] = useState(null);
+
+  const [quota, setQuota] = useState(null);
+  const [sessions, setSessions] = useState([]);
+  const [securityLoading, setSecurityLoading] = useState(false);
+  const [sessionError, setSessionError] = useState(null);
+  const [revokingId, setRevokingId] = useState(null);
+
   const [verifySending, setVerifySending] = useState(false);
   const [verifySubmitting, setVerifySubmitting] = useState(false);
   const [verifyToken, setVerifyToken] = useState("");
@@ -29,6 +70,106 @@ export function AccountPage({ user, onUserUpdated, onAccountDeleted, onNotify })
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
+
+  useEffect(() => {
+    setNameInput(user.name ?? "");
+  }, [user.name]);
+
+  const loadQuotaAndSessions = useCallback(async () => {
+    setSecurityLoading(true);
+    setSessionError(null);
+    try {
+      const [quotaRes, sessionsRes] = await Promise.all([
+        getUserQuota().catch(() => null),
+        listActiveSessions().catch(() => null),
+      ]);
+      if (quotaRes) setQuota(quotaRes);
+      if (Array.isArray(sessionsRes)) setSessions(sessionsRes);
+    } finally {
+      setSecurityLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadQuotaAndSessions();
+  }, [loadQuotaAndSessions]);
+
+  async function handleSaveName(event) {
+    event.preventDefault();
+    setNameError(null);
+    setNameMessage(null);
+    const cleaned = nameInput.trim();
+    if (cleaned.length < 2) {
+      setNameError("Name must be at least 2 characters long.");
+      return;
+    }
+    setSavingName(true);
+    try {
+      const updated = await updateProfileName(cleaned);
+      onUserUpdated?.(updated);
+      setNameMessage("Display name updated.");
+      onNotify?.("Profile name updated.", "success");
+    } catch (err) {
+      setNameError(getErrorMessage(err, "Unable to update display name."));
+    } finally {
+      setSavingName(false);
+    }
+  }
+
+  async function handleChangePassword(event) {
+    event.preventDefault();
+    setPasswordError(null);
+    setPasswordMessage(null);
+    if (!currentPassword) {
+      setPasswordError("Enter your current password.");
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPasswordError("New password must be at least 8 characters long.");
+      return;
+    }
+    setSavingPassword(true);
+    try {
+      const res = await changePassword({ currentPassword, newPassword });
+      setCurrentPassword("");
+      setNewPassword("");
+      setPasswordMessage(res.message);
+      onNotify?.("Password changed; other sessions revoked.", "success");
+      await loadQuotaAndSessions();
+    } catch (err) {
+      setPasswordError(getErrorMessage(err, "Unable to change password."));
+    } finally {
+      setSavingPassword(false);
+    }
+  }
+
+  async function handleRevokeSession(sessionId) {
+    setRevokingId(sessionId);
+    setSessionError(null);
+    try {
+      await revokeSession(sessionId);
+      setSessions((prev) => prev.filter((item) => item.id !== sessionId));
+      onNotify?.("Session revoked.", "info");
+    } catch (err) {
+      setSessionError(getErrorMessage(err, "Unable to revoke session."));
+    } finally {
+      setRevokingId(null);
+    }
+  }
+
+  async function handleRevokeOthers() {
+    setRevokingId("others");
+    setSessionError(null);
+    try {
+      const res = await revokeOtherSessions();
+      setSessions((prev) => prev.filter((item) => item.is_current));
+      onNotify?.(res.message, "info");
+    } catch (err) {
+      setSessionError(getErrorMessage(err, "Unable to sign out other sessions."));
+    } finally {
+      setRevokingId(null);
+    }
+  }
 
   async function handleRequestVerification() {
     setVerifySending(true);
@@ -120,14 +261,16 @@ export function AccountPage({ user, onUserUpdated, onAccountDeleted, onNotify })
     }
   }
 
+  const otherSessionsCount = sessions.filter((item) => !item.is_current).length;
+
   return (
     <div className="account-page">
       <section className="card" aria-label="Account profile and verification">
         <div className="section-header">
           <h2>Account Settings</h2>
           <p className="muted-text">
-            Manage email verification, export your personal data, or permanently delete
-            your account.
+            Manage your profile, password, usage quota, active sessions, email
+            verification, and privacy controls.
           </p>
         </div>
 
@@ -152,6 +295,37 @@ export function AccountPage({ user, onUserUpdated, onAccountDeleted, onNotify })
             <dd>{formatDate(user.created_at)}</dd>
           </div>
         </dl>
+
+        <form
+          className="account-section account-inline-form"
+          onSubmit={handleSaveName}
+          noValidate
+        >
+          <h3>Display Name</h3>
+          <label htmlFor="profile-name-input">Full Name</label>
+          <div className="inline-add">
+            <input
+              id="profile-name-input"
+              type="text"
+              value={nameInput}
+              onChange={(event) => setNameInput(event.target.value)}
+              disabled={savingName}
+            />
+            <button type="submit" className="btn-primary" disabled={savingName}>
+              {savingName ? "Saving..." : "Save Name"}
+            </button>
+          </div>
+          {nameMessage && (
+            <p className="account-notice" role="status">
+              {nameMessage}
+            </p>
+          )}
+          {nameError && (
+            <p className="form-error" role="alert">
+              {nameError}
+            </p>
+          )}
+        </form>
 
         {!user.email_verified && (
           <div className="account-section">
@@ -207,6 +381,173 @@ export function AccountPage({ user, onUserUpdated, onAccountDeleted, onNotify })
           <p className="form-error" role="alert">
             {verifyError}
           </p>
+        )}
+      </section>
+
+      <section className="card" aria-label="Change password">
+        <h3>Change Password</h3>
+        <p className="muted-text">
+          Updating your password automatically signs out your other active sessions.
+        </p>
+        <form
+          className="account-inline-form"
+          onSubmit={handleChangePassword}
+          noValidate
+        >
+          <div className="form-grid">
+            <div className="form-field">
+              <label htmlFor="current-password-input">Current Password</label>
+              <input
+                id="current-password-input"
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                disabled={savingPassword}
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="new-password-input">New Password</label>
+              <input
+                id="new-password-input"
+                type="password"
+                autoComplete="new-password"
+                placeholder="At least 8 characters"
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+                disabled={savingPassword}
+              />
+            </div>
+          </div>
+          <div className="account-actions-row">
+            <button type="submit" className="btn-primary" disabled={savingPassword}>
+              {savingPassword ? "Updating..." : "Update Password"}
+            </button>
+          </div>
+        </form>
+        {passwordMessage && (
+          <p className="account-notice" role="status">
+            {passwordMessage}
+          </p>
+        )}
+        {passwordError && (
+          <p className="form-error" role="alert">
+            {passwordError}
+          </p>
+        )}
+      </section>
+
+      <section className="card" aria-label="Usage and rate-limit quota">
+        <div className="observability-header">
+          <div>
+            <h3>Rate-Limit Quota</h3>
+            <p className="muted-text">
+              Current usage against your per-account sliding-window request limits.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => void loadQuotaAndSessions()}
+            disabled={securityLoading}
+          >
+            {securityLoading ? "Refreshing..." : "Refresh"}
+          </button>
+        </div>
+
+        {quota?.buckets?.length > 0 ? (
+          <div className="quota-grid">
+            {quota.buckets.map((bucket) => {
+              const pct =
+                bucket.limit > 0
+                  ? Math.min(100, Math.round((bucket.used / bucket.limit) * 100))
+                  : 0;
+              return (
+                <div key={bucket.scope} className="metric-box">
+                  <div className="weight-slider-head">
+                    <span className="metric-label">
+                      {formatScopeLabel(bucket.scope)}
+                    </span>
+                    <span className="metric-sub">
+                      {formatWindow(bucket.window_seconds)}
+                    </span>
+                  </div>
+                  <strong className="metric-value">
+                    {bucket.used} / {bucket.limit} used ({bucket.remaining} left)
+                  </strong>
+                  <div className="score-bar" aria-hidden="true">
+                    <div className="score-bar-fill" style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="empty-state">
+            {securityLoading ? "Loading quota..." : "Quota details unavailable."}
+          </p>
+        )}
+      </section>
+
+      <section className="card" aria-label="Active sessions">
+        <div className="observability-header">
+          <div>
+            <h3>Active Sessions</h3>
+            <p className="muted-text">
+              Manage devices currently signed in to your Terravyn account.
+            </p>
+          </div>
+          {otherSessionsCount > 0 && (
+            <button
+              type="button"
+              className="btn-danger btn-sm"
+              onClick={() => void handleRevokeOthers()}
+              disabled={revokingId !== null}
+            >
+              {revokingId === "others" ? "Signing out..." : "Sign Out Other Devices"}
+            </button>
+          )}
+        </div>
+
+        {sessionError && (
+          <p className="form-error" role="alert">
+            {sessionError}
+          </p>
+        )}
+
+        {sessions.length === 0 ? (
+          <p className="empty-state">
+            {securityLoading ? "Loading sessions..." : "No active sessions found."}
+          </p>
+        ) : (
+          <ul className="session-list">
+            {sessions.map((item) => (
+              <li key={item.id} className="session-item">
+                <div>
+                  <div className="history-card-title-row">
+                    <strong>Session {item.id.slice(0, 8)}</strong>
+                    {item.is_current && (
+                      <span className="badge badge--approved">Current</span>
+                    )}
+                  </div>
+                  <span className="muted-text">
+                    Started {formatDate(item.created_at)} · Expires{" "}
+                    {formatDate(item.expires_at)}
+                  </span>
+                </div>
+                {!item.is_current && (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={() => void handleRevokeSession(item.id)}
+                    disabled={revokingId !== null}
+                  >
+                    {revokingId === item.id ? "Revoking..." : "Revoke"}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 

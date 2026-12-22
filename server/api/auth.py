@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pymongo.database import Database
 from server.auth import (
     authenticate_user,
+    change_user_password,
     clear_session_cookie,
     create_action_token,
     create_session,
@@ -13,9 +14,14 @@ from server.auth import (
     extract_auth_token,
     find_user_by_email,
     get_current_user,
+    hash_session_token,
+    list_user_sessions,
     reset_user_password,
+    revoke_other_user_sessions,
     revoke_session,
+    revoke_user_session_by_id,
     set_session_cookie,
+    update_user_name,
     verify_user_email,
 )
 from server.mailer import get_public_app_url, send_auth_email, should_expose_dev_tokens
@@ -26,18 +32,23 @@ from server.rate_limit import (
     enforce_password_reset_rate_limit,
     enforce_register_rate_limit,
     get_rate_limiter,
+    get_user_quota_status,
 )
 from server.repositories.mongo import get_database
 from server.schemas import (
     ActionStatusResponse,
     AuthResponse,
+    ChangePasswordRequest,
     ConfirmTokenRequest,
     DeleteAccountRequest,
     ForgotPasswordRequest,
     LoginRequest,
     RegisterRequest,
     ResetPasswordRequest,
+    SessionSummary,
+    UpdateProfileRequest,
     UserPublic,
+    UserQuotaResponse,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -265,4 +276,113 @@ def delete_my_account(
     return ActionStatusResponse(
         status="account_deleted",
         message="Your account and associated data have been permanently deleted.",
+    )
+
+
+@router.patch("/profile", response_model=UserPublic)
+def update_profile(
+    payload: UpdateProfileRequest,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> UserPublic:
+    """Update the authenticated user's display name."""
+    updated = update_user_name(db, current_user.id, payload.name)
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User account not found.",
+        )
+    return updated
+
+
+@router.post("/change-password", response_model=ActionStatusResponse)
+def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> ActionStatusResponse:
+    """Verify current password, update password hash, and sign out other sessions."""
+    raw_token = extract_auth_token(request)
+    token_hash = hash_session_token(raw_token) if raw_token else None
+    changed = change_user_password(
+        db,
+        user_id=current_user.id,
+        current_password=payload.current_password,
+        new_password=payload.new_password,
+        keep_token_hash=token_hash,
+    )
+    if not changed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Current password is incorrect.",
+        )
+    return ActionStatusResponse(
+        status="password_changed",
+        message="Password updated. All other active sessions have been revoked.",
+    )
+
+
+@router.get("/quota", response_model=UserQuotaResponse)
+def read_user_quota(
+    current_user: UserPublic = Depends(get_current_user),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+) -> UserQuotaResponse:
+    """Return current rate-limit usage vs configured quotas for the current user."""
+    data = get_user_quota_status(current_user.id, limiter)
+    return UserQuotaResponse.model_validate(data)
+
+
+@router.get("/sessions", response_model=list[SessionSummary])
+def read_active_sessions(
+    request: Request,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> list[SessionSummary]:
+    """List active sessions owned by the current user without leaking raw tokens."""
+    current_hash = hash_session_token(extract_auth_token(request))
+    rows = list_user_sessions(
+        db,
+        user_id=current_user.id,
+        current_token_hash=current_hash,
+    )
+    return [SessionSummary.model_validate(row) for row in rows]
+
+
+@router.delete("/sessions/{session_id}")
+def delete_active_session(
+    session_id: str,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> dict[str, str]:
+    """Revoke a single active session owned by the current user."""
+    revoked = revoke_user_session_by_id(
+        db,
+        user_id=current_user.id,
+        session_id=session_id,
+    )
+    if not revoked:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Active session not found.",
+        )
+    return {"status": "revoked", "id": session_id}
+
+
+@router.post("/sessions/revoke-others", response_model=ActionStatusResponse)
+def revoke_other_sessions(
+    request: Request,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> ActionStatusResponse:
+    """Revoke every active session owned by the user except the current one."""
+    current_hash = hash_session_token(extract_auth_token(request))
+    count = revoke_other_user_sessions(
+        db,
+        user_id=current_user.id,
+        keep_token_hash=current_hash,
+    )
+    return ActionStatusResponse(
+        status="sessions_revoked",
+        message=f"Signed out {count} other active session(s).",
     )
