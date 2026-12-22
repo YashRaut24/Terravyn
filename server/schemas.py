@@ -523,6 +523,41 @@ class UserQuotaResponse(Schema):
     buckets: list[QuotaBucketStatus]
 
 
+class NotificationPreferencesRequest(Schema):
+    email_on_complete: bool = False
+    email_on_failure: bool = False
+    webhook_url: str | None = Field(default=None, max_length=2048)
+    webhook_secret: str | None = Field(default=None, max_length=256)
+    clear_webhook_secret: bool = False
+    webhook_events: list[Literal["awaiting_approval", "failed"]] = Field(
+        default_factory=lambda: ["awaiting_approval", "failed"]
+    )
+
+    @field_validator("webhook_url")
+    @classmethod
+    def _strip_webhook_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
+class NotificationPreferencesResponse(Schema):
+    email_on_complete: bool = False
+    email_on_failure: bool = False
+    webhook_url: str | None = None
+    has_webhook_secret: bool = False
+    webhook_events: list[Literal["awaiting_approval", "failed"]] = Field(
+        default_factory=lambda: ["awaiting_approval", "failed"]
+    )
+
+
+class NotificationTestResponse(Schema):
+    email_sent: bool = False
+    webhook_sent: bool = False
+    errors: list[str] = Field(default_factory=list)
+
+
 class ShareLinkListItem(Schema):
     id: str
     analysis_id: str

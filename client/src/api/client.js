@@ -125,6 +125,21 @@ export async function revokeOtherSessions() {
   return data;
 }
 
+export async function getNotificationPreferences() {
+  const { data } = await apiClient.get("/api/v1/auth/notifications");
+  return data;
+}
+
+export async function updateNotificationPreferences(payload) {
+  const { data } = await apiClient.put("/api/v1/auth/notifications", payload);
+  return data;
+}
+
+export async function sendTestNotification() {
+  const { data } = await apiClient.post("/api/v1/auth/notifications/test");
+  return data;
+}
+
 export async function createAnalysis(payload) {
   const { data } = await apiClient.post("/api/analyses", payload);
   return data;

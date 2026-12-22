@@ -103,7 +103,9 @@ def _to_public_user(user: UserRecord) -> UserPublic:
 
 
 def _deserialize_user(doc: dict[str, object]) -> UserRecord:
-    cleaned = {key: value for key, value in doc.items() if key != "_id"}
+    cleaned = {
+        key: value for key, value in doc.items() if key not in {"_id", "notification_prefs"}
+    }
     return UserRecord.model_validate(cleaned)
 
 

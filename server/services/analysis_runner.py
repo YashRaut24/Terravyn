@@ -7,6 +7,7 @@ import threading
 from pymongo.database import Database
 from server.agent import AnalysisCancelledError, run_analysis
 from server.documents import private_docs_context
+from server.notifications import notify_analysis_event
 from server.queue import (
     claim_specific_analysis_job,
     make_worker_id,
@@ -146,6 +147,7 @@ def execute_analysis(
                 },
                 db=db,
             )
+            notify_analysis_event(db, analysis)
         except AnalysisCancelledError:
             latest = load_analysis(db, analysis_id)
             return latest or analysis
@@ -169,6 +171,7 @@ def execute_analysis(
                 },
                 db=db,
             )
+            notify_analysis_event(db, analysis)
         return analysis
 
 

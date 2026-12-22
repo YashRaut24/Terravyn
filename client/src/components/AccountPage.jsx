@@ -13,6 +13,7 @@ import {
   verifyEmailToken,
 } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
+import { NotificationsPanel } from "./NotificationsPanel";
 
 function formatDate(iso) {
   if (!iso) return "—";
@@ -550,6 +551,8 @@ export function AccountPage({ user, onUserUpdated, onAccountDeleted, onNotify })
           </ul>
         )}
       </section>
+
+      <NotificationsPanel onNotify={onNotify} />
 
       <section className="card" aria-label="GDPR data export">
         <h3>Download Your Data (GDPR Export)</h3>

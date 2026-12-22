@@ -25,6 +25,11 @@ from server.auth import (
     verify_user_email,
 )
 from server.mailer import get_public_app_url, send_auth_email, should_expose_dev_tokens
+from server.notifications import (
+    get_notification_preferences,
+    save_notification_preferences,
+    send_test_notification,
+)
 from server.rate_limit import (
     RateLimiter,
     enforce_email_verify_rate_limit,
@@ -43,6 +48,9 @@ from server.schemas import (
     DeleteAccountRequest,
     ForgotPasswordRequest,
     LoginRequest,
+    NotificationPreferencesRequest,
+    NotificationPreferencesResponse,
+    NotificationTestResponse,
     RegisterRequest,
     ResetPasswordRequest,
     SessionSummary,
@@ -386,3 +394,37 @@ def revoke_other_sessions(
         status="sessions_revoked",
         message=f"Signed out {count} other active session(s).",
     )
+
+
+@router.get("/notifications", response_model=NotificationPreferencesResponse)
+def read_notifications(
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> NotificationPreferencesResponse:
+    """Return the authenticated user's email/webhook notification settings."""
+    return get_notification_preferences(db, current_user.id)
+
+
+@router.put("/notifications", response_model=NotificationPreferencesResponse)
+def update_notifications(
+    payload: NotificationPreferencesRequest,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> NotificationPreferencesResponse:
+    """Save email and SSRF-validated webhook notification settings."""
+    try:
+        return save_notification_preferences(db, current_user.id, payload)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post("/notifications/test", response_model=NotificationTestResponse)
+def test_notifications(
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> NotificationTestResponse:
+    """Send a test notification to configured email/webhook destinations."""
+    return send_test_notification(db, current_user)
