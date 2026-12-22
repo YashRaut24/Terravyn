@@ -16,7 +16,11 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 from pymongo.database import Database
-from server.api.dependencies import get_event_broker, load_owned_analysis
+from server.api.dependencies import (
+    get_event_broker,
+    load_accessible_analysis,
+    load_owned_analysis,
+)
 from server.auth import get_current_user
 from server.queue import enqueue_analysis_job, get_worker_mode
 from server.rate_limit import (
@@ -47,14 +51,21 @@ from server.repositories.shares import (
     list_share_links,
     revoke_share_link,
 )
+from server.repositories.workspaces import (
+    add_analysis_comment,
+    delete_analysis_comment,
+    list_analysis_comments,
+)
 from server.schemas import (
     Analysis,
+    AnalysisComment,
     AnalysisFeedbackResponse,
     AnalysisListResponse,
     AnalysisStatus,
     ApproveAnalysisRequest,
     ClaimDisputeRequest,
     CreateAnalysisRequest,
+    CreateCommentRequest,
     CreateShareLinkRequest,
     ObservabilitySummary,
     RejectAnalysisRequest,
@@ -178,8 +189,9 @@ def get_analysis(
     current_user: UserPublic = Depends(get_current_user),
     db: Database = Depends(get_database),
 ) -> Analysis:
-    """Fetch a single analysis owned by the current user."""
-    return load_owned_analysis(db, analysis_id, current_user)
+    """Fetch a single analysis owned by or shared with the current user."""
+    analysis, _role = load_accessible_analysis(db, analysis_id, current_user)
+    return analysis
 
 
 @router.get("/{analysis_id}/traces", response_model=list[TraceEvent])
@@ -190,8 +202,8 @@ def get_analysis_traces(
     current_user: UserPublic = Depends(get_current_user),
     db: Database = Depends(get_database),
 ) -> list[TraceEvent]:
-    """Fetch persisted trace events for an owned analysis from MongoDB."""
-    load_owned_analysis(db, analysis_id, current_user)
+    """Fetch persisted trace events for an owned or team-shared analysis."""
+    load_accessible_analysis(db, analysis_id, current_user)
     return load_traces(db, analysis_id, kind=kind, after_seq=after_seq)
 
 
@@ -369,8 +381,13 @@ def approve_analysis(
     db: Database = Depends(get_database),
     broker: AnalysisEventBroker = Depends(get_event_broker),
 ) -> Analysis:
-    """Atomically approve an owned analysis that is awaiting human approval."""
-    analysis = load_owned_analysis(db, analysis_id, current_user)
+    """Atomically approve an analysis (owner or workspace approver)."""
+    analysis, actor_role = load_accessible_analysis(
+        db,
+        analysis_id,
+        current_user,
+        require_approver=True,
+    )
     approved_region = payload.approved_region if payload else None
     note = payload.note if payload else None
 
@@ -402,7 +419,7 @@ def approve_analysis(
     updated = atomic_transition_analysis(
         db,
         analysis_id,
-        current_user.id,
+        analysis.owner_id or current_user.id,
         allowed_statuses={"awaiting_approval"},
         updates={
             "status": "approved",
@@ -422,7 +439,7 @@ def approve_analysis(
         kind="decision",
         stage="user_approved",
         region=selected_region,
-        summary=f"Analysis approved by user{suffix}.",
+        summary=f"Analysis approved by {current_user.name} ({actor_role}){suffix}.",
         details={
             "approved_at": approved_at.isoformat(),
             "approval_note": note,
@@ -459,13 +476,19 @@ def reject_analysis(
     db: Database = Depends(get_database),
     broker: AnalysisEventBroker = Depends(get_event_broker),
 ) -> Analysis:
-    """Atomically reject a completed analysis that is awaiting human approval."""
+    """Atomically reject a completed analysis (owner or workspace approver)."""
+    analysis, _actor_role = load_accessible_analysis(
+        db,
+        analysis_id,
+        current_user,
+        require_approver=True,
+    )
     reason = payload.reason if payload else None
     rejected_at = datetime.now(UTC)
     updated = atomic_transition_analysis(
         db,
         analysis_id,
-        current_user.id,
+        analysis.owner_id or current_user.id,
         allowed_statuses={"awaiting_approval"},
         updates={
             "status": "rejected",
@@ -881,3 +904,66 @@ def save_claim_dispute(
         reason=payload.reason,
         note=payload.note,
     )
+
+
+@router.get("/{analysis_id}/comments", response_model=list[AnalysisComment])
+def read_analysis_comments(
+    analysis_id: str,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> list[AnalysisComment]:
+    """List approval-gate comments for an owned or team-shared analysis."""
+    load_accessible_analysis(db, analysis_id, current_user)
+    return list_analysis_comments(db, analysis_id)
+
+
+@router.post(
+    "/{analysis_id}/comments",
+    response_model=AnalysisComment,
+    status_code=status.HTTP_201_CREATED,
+)
+def post_analysis_comment(
+    analysis_id: str,
+    payload: CreateCommentRequest,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> AnalysisComment:
+    """Post a discussion comment at the analysis approval gate."""
+    _analysis, role = load_accessible_analysis(db, analysis_id, current_user)
+    return add_analysis_comment(
+        db,
+        analysis_id=analysis_id,
+        author=current_user,
+        author_role=role,
+        body=payload.body,
+    )
+
+
+@router.delete("/{analysis_id}/comments/{comment_id}")
+def remove_analysis_comment(
+    analysis_id: str,
+    comment_id: str,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> dict[str, str]:
+    """Delete an approval-gate comment (author or analysis owner only)."""
+    analysis, _role = load_accessible_analysis(db, analysis_id, current_user)
+    try:
+        deleted = delete_analysis_comment(
+            db,
+            analysis_id=analysis_id,
+            comment_id=comment_id,
+            actor_id=current_user.id,
+            analysis_owner_id=analysis.owner_id,
+        )
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Comment not found.",
+        )
+    return {"status": "deleted", "id": comment_id}

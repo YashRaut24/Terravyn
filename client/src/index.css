@@ -2538,6 +2538,87 @@ body {
   background: var(--color-surface-muted);
 }
 
+.workspaces-page {
+  display: flex;
+  flex-direction: column;
+}
+
+.workspace-create-row,
+.workspace-switcher {
+  margin-top: var(--space-3);
+}
+
+.workspace-invite-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.workspace-invite-form input {
+  flex: 1;
+  min-width: 200px;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.workspace-invite-form select,
+.share-team-row select {
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.share-team-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.comments-list {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.comment-item {
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+
+.comment-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 0.84rem;
+}
+
+.comment-body {
+  margin: 0.35rem 0 0;
+  font-size: 0.9rem;
+  color: var(--color-text);
+}
+
+.comment-form {
+  margin-top: var(--space-3);
+}
+
 .app-footer {
   display: flex;
   justify-content: space-between;

@@ -25,6 +25,8 @@ SHARE_LINKS_COLLECTION = "share_links"
 DOCUMENTS_COLLECTION = "documents"
 DOCUMENT_CHUNKS_COLLECTION = "document_chunks"
 REPORT_FEEDBACK_COLLECTION = "report_feedback"
+WORKSPACES_COLLECTION = "workspaces"
+ANALYSIS_COMMENTS_COLLECTION = "analysis_comments"
 DEFAULT_ANALYSIS_RETENTION_DAYS = 90
 
 _client_lock = threading.Lock()
@@ -169,3 +171,12 @@ def ensure_indexes(db: Database) -> None:
     )
     feedback.create_index([("analysis_id", 1)])
     feedback.create_index([("owner_id", 1)])
+
+    workspaces = db[WORKSPACES_COLLECTION]
+    workspaces.create_index([("id", 1)], unique=True)
+    workspaces.create_index([("owner_id", 1)])
+    workspaces.create_index([("member_ids", 1)])
+
+    comments = db[ANALYSIS_COMMENTS_COLLECTION]
+    comments.create_index([("id", 1)], unique=True)
+    comments.create_index([("analysis_id", 1), ("created_at", 1)])

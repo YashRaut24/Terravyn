@@ -189,6 +189,7 @@ class Analysis(Schema):
     region_scores: dict[str, RegionScore] = Field(default_factory=dict)
     scoring_weights: ScoringWeights | None = None
     document_ids: list[str] = Field(default_factory=list)
+    workspace_id: str | None = None
     comparison: RegionComparison | None = None
     report: MarketEntryPlan | None = None
     trace: list[TraceEvent] = Field(default_factory=list)
@@ -558,6 +559,73 @@ class NotificationTestResponse(Schema):
     errors: list[str] = Field(default_factory=list)
 
 
+WorkspaceRole = Literal["owner", "approver", "viewer"]
+
+
+class WorkspaceMember(Schema):
+    user_id: str
+    name: str
+    email: str
+    role: WorkspaceRole
+
+
+class WorkspaceSummary(Schema):
+    id: str
+    name: str
+    owner_id: str
+    my_role: WorkspaceRole
+    members: list[WorkspaceMember] = Field(default_factory=list)
+    created_at: datetime
+
+
+class CreateWorkspaceRequest(Schema):
+    name: str = Field(min_length=2, max_length=100)
+
+    @field_validator("name")
+    @classmethod
+    def _strip_ws_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Workspace name must be at least 2 characters long")
+        return cleaned
+
+
+class AddWorkspaceMemberRequest(Schema):
+    email: str = Field(min_length=3, max_length=254)
+    role: Literal["approver", "viewer"] = "viewer"
+
+    @field_validator("email")
+    @classmethod
+    def _validate_member_email(cls, value: str) -> str:
+        return _normalize_email(value)
+
+
+class UpdateWorkspaceMemberRoleRequest(Schema):
+    role: Literal["approver", "viewer"]
+
+
+class AnalysisComment(Schema):
+    id: str
+    analysis_id: str
+    author_id: str
+    author_name: str
+    author_role: str
+    body: str
+    created_at: datetime
+
+
+class CreateCommentRequest(Schema):
+    body: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("body")
+    @classmethod
+    def _strip_comment_body(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Comment must not be empty")
+        return cleaned
+
+
 class ShareLinkListItem(Schema):
     id: str
     analysis_id: str
@@ -584,6 +652,7 @@ class SharedAnalysisSnapshot(Schema):
     region_scores: dict[str, RegionScore] = Field(default_factory=dict)
     scoring_weights: ScoringWeights | None = None
     document_ids: list[str] = Field(default_factory=list)
+    workspace_id: str | None = None
     comparison: RegionComparison | None = None
     report: MarketEntryPlan | None = None
     trace: list[TraceEvent] = Field(default_factory=list)

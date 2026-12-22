@@ -140,6 +140,75 @@ export async function sendTestNotification() {
   return data;
 }
 
+export async function createWorkspace(name) {
+  const { data } = await apiClient.post("/api/v1/workspaces", { name });
+  return data;
+}
+
+export async function listWorkspaces() {
+  const { data } = await apiClient.get("/api/v1/workspaces");
+  return data;
+}
+
+export async function addWorkspaceMember(workspaceId, { email, role }) {
+  const { data } = await apiClient.post(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members`,
+    { email, role }
+  );
+  return data;
+}
+
+export async function updateWorkspaceMemberRole(workspaceId, memberUserId, role) {
+  const { data } = await apiClient.patch(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(memberUserId)}`,
+    { role }
+  );
+  return data;
+}
+
+export async function removeWorkspaceMember(workspaceId, memberUserId) {
+  const { data } = await apiClient.delete(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(memberUserId)}`
+  );
+  return data;
+}
+
+export async function shareAnalysisToWorkspace(workspaceId, analysisId) {
+  const { data } = await apiClient.post(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/analyses/${encodeURIComponent(analysisId)}/share`
+  );
+  return data;
+}
+
+export async function listWorkspaceAnalyses(workspaceId) {
+  const { data } = await apiClient.get(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/analyses`
+  );
+  return data;
+}
+
+export async function listAnalysisComments(analysisId) {
+  const { data } = await apiClient.get(
+    `/api/v1/analyses/${encodeURIComponent(analysisId)}/comments`
+  );
+  return data;
+}
+
+export async function postAnalysisComment(analysisId, body) {
+  const { data } = await apiClient.post(
+    `/api/v1/analyses/${encodeURIComponent(analysisId)}/comments`,
+    { body }
+  );
+  return data;
+}
+
+export async function deleteAnalysisComment(analysisId, commentId) {
+  const { data } = await apiClient.delete(
+    `/api/v1/analyses/${encodeURIComponent(analysisId)}/comments/${encodeURIComponent(commentId)}`
+  );
+  return data;
+}
+
 export async function createAnalysis(payload) {
   const { data } = await apiClient.post("/api/analyses", payload);
   return data;

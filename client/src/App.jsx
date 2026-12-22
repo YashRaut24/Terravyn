@@ -11,6 +11,7 @@ import {
 } from "./api/client";
 import { AnalysisForm } from "./components/AnalysisForm";
 import { ApprovalPanel } from "./components/ApprovalPanel";
+import { CommentsPanel } from "./components/CommentsPanel";
 import { LandingPage } from "./components/LandingPage";
 import { LiveTraceView } from "./components/LiveTraceView";
 import { NotFoundPage } from "./components/NotFoundPage";
@@ -68,6 +69,12 @@ const SharedReportPage = lazy(() =>
   }))
 );
 
+const WorkspacesPage = lazy(() =>
+  import("./components/WorkspacesPage").then((mod) => ({
+    default: mod.WorkspacesPage,
+  }))
+);
+
 function normalizePathname(pathname) {
   const raw = String(pathname || "/").trim();
   if (!raw || raw === "/") return "/";
@@ -87,6 +94,9 @@ export function parseAppRoute(pathname) {
   }
   if (normalized === "/account" || normalized === "/verify-email") {
     return { page: "account", analysisId: null };
+  }
+  if (normalized === "/workspaces") {
+    return { page: "workspaces", analysisId: null };
   }
   if (normalized === "/terms") {
     return { page: "terms", analysisId: null };
@@ -595,6 +605,12 @@ export function App() {
     navigateHistory("/account");
   }, []);
 
+  const openWorkspacesTab = useCallback(() => {
+    setPage("workspaces");
+    setCurrentPath("/workspaces");
+    navigateHistory("/workspaces");
+  }, []);
+
   const openLegalPage = useCallback((doc) => {
     const nextPath = doc === "privacy" ? "/privacy" : "/terms";
     setPage(doc === "privacy" ? "privacy" : "terms");
@@ -683,6 +699,13 @@ export function App() {
                 onClick={openUsageTab}
               >
                 Usage
+              </button>
+              <button
+                type="button"
+                className={`nav-tab ${page === "workspaces" ? "nav-tab--active" : ""}`}
+                onClick={openWorkspacesTab}
+              >
+                Team
               </button>
               <button
                 type="button"
@@ -827,6 +850,22 @@ export function App() {
               onOpenDemo={openDemoPage}
             />
           )
+        ) : page === "workspaces" ? (
+          <Suspense
+            fallback={
+              <section className="card">
+                <div className="state-banner state-banner--loading" role="status">
+                  <span className="spinner" aria-hidden="true" />
+                  <span>Loading team workspaces...</span>
+                </div>
+              </section>
+            }
+          >
+            <WorkspacesPage
+              onOpenAnalysis={handleSelectFromHistory}
+              onNotify={pushToast}
+            />
+          </Suspense>
         ) : page === "account" ? (
           <Suspense
             fallback={
@@ -910,6 +949,12 @@ export function App() {
                   analysis={selectedAnalysis}
                   onApproved={handleAnalysisUpdate}
                   onDeleted={handleAnalysisDeleted}
+                />
+                <CommentsPanel
+                  analysis={selectedAnalysis}
+                  currentUser={user}
+                  onAnalysisUpdated={handleAnalysisUpdate}
+                  onNotify={pushToast}
                 />
                 <ScoreTable
                   analysis={selectedAnalysis}
