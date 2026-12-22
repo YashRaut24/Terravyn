@@ -1,8 +1,8 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { makeAnalysis } from "../test/fixtures";
+import { makeAnalysis, makeRegionScore } from "../test/fixtures";
 import { ScoreTable } from "./ScoreTable";
 
 describe("ScoreTable", () => {
@@ -84,5 +84,99 @@ describe("ScoreTable", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Scoring in progress (1 of 2 regions complete) — awaiting: Western Europe"
     );
+  });
+
+  it("re-ranks immediately with custom weight presets, resets, and saves weights", async () => {
+    const user = userEvent.setup();
+    const na = makeRegionScore("North America", 75);
+    na.topic_scores.demand.score = 90;
+    na.topic_scores.competitors.score = 75;
+    na.topic_scores.regulations.score = 30;
+    na.topic_scores.distribution.score = 75;
+
+    const eu = makeRegionScore("Western Europe", 70);
+    eu.topic_scores.demand.score = 55;
+    eu.topic_scores.competitors.score = 65;
+    eu.topic_scores.regulations.score = 96;
+    eu.topic_scores.distribution.score = 75;
+
+    const analysis = makeAnalysis({
+      id: "wt-1",
+      regions: ["North America", "Western Europe"],
+      region_scores: {
+        "North America": na,
+        "Western Europe": eu,
+      },
+      comparison: {
+        recommended_region: "North America",
+        runner_up_region: "Western Europe",
+        leader_margin: 5,
+        score_spread: 5,
+        regions: [
+          {
+            region: "North America",
+            rank: 1,
+            status: "completed",
+            overall_score: 75,
+            topic_scores: {
+              demand: 90,
+              competitors: 75,
+              regulations: 30,
+              distribution: 75,
+            },
+            finding_count: 1,
+            open_gap_count: 0,
+            cited_finding_ids: [],
+          },
+          {
+            region: "Western Europe",
+            rank: 2,
+            status: "completed",
+            overall_score: 70,
+            topic_scores: {
+              demand: 55,
+              competitors: 65,
+              regulations: 96,
+              distribution: 75,
+            },
+            finding_count: 1,
+            open_gap_count: 0,
+            cited_finding_ids: [],
+          },
+        ],
+        topic_leaders: {},
+      },
+    });
+    const onSaveWeights = vi.fn().mockResolvedValueOnce(undefined);
+
+    render(
+      <ScoreTable analysis={analysis} canSaveWeights onSaveWeights={onSaveWeights} />
+    );
+
+    const summary = screen.getByLabelText("Comparison summary");
+    expect(within(summary).getByText("North America")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Adjust Weights" }));
+    await user.click(
+      screen.getByRole("button", { name: "Regulatory-Heavy (Fintech)" })
+    );
+
+    expect(screen.getByText("Custom weights")).toBeInTheDocument();
+    // Winner flips to Western Europe immediately!
+    const topPickRow = screen.getAllByRole("columnheader")[1];
+    expect(topPickRow).toHaveTextContent("Western Europe");
+    expect(topPickRow).toHaveTextContent("Top Pick");
+
+    await user.click(screen.getByRole("button", { name: "Save Weights" }));
+    await waitFor(() => expect(onSaveWeights).toHaveBeenCalledTimes(1));
+    expect(onSaveWeights).toHaveBeenCalledWith(
+      "wt-1",
+      expect.objectContaining({ regulations: 0.5 })
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Reset Default (35/25/20/20)" })
+    );
+    expect(screen.queryByText("Custom weights")).not.toBeInTheDocument();
   });
 });

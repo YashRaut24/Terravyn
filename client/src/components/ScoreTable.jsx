@@ -1,17 +1,30 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+import {
+  DEFAULT_WEIGHTS,
+  WEIGHT_PRESETS,
+  extractInitialWeights,
+  normalizeWeights,
+  toPercentMap,
+  weightsEqual,
+} from "../utils/scoringWeights";
 
 const TOPICS = [
-  { key: "demand", label: "Demand", weightPct: "35%", weight: 0.35 },
-  { key: "competitors", label: "Competitors", weightPct: "25%", weight: 0.25 },
-  { key: "regulations", label: "Regulations", weightPct: "20%", weight: 0.2 },
-  { key: "distribution", label: "Distribution", weightPct: "20%", weight: 0.2 },
+  { key: "demand", label: "Demand" },
+  { key: "competitors", label: "Competitors" },
+  { key: "regulations", label: "Regulations" },
+  { key: "distribution", label: "Distribution" },
 ];
 
-function buildComparisonModel(analysis) {
+function buildComparisonModel(analysis, normalizedWeights, isCustomActive) {
   const regionScores = analysis.region_scores ?? {};
   const agentStates = analysis.agent_states ?? {};
 
-  if (analysis.comparison && analysis.comparison.regions?.length > 0) {
+  if (
+    !isCustomActive &&
+    analysis.comparison &&
+    analysis.comparison.regions?.length > 0
+  ) {
     return {
       rows: analysis.comparison.regions,
       recommendedRegion: analysis.comparison.recommended_region,
@@ -30,32 +43,44 @@ function buildComparisonModel(analysis) {
 
   const ordered = [...analysis.regions]
     .filter((region) => Boolean(regionScores[region]))
+    .map((region) => {
+      const scoreObj = regionScores[region];
+      const topicScores = {};
+      let overall = 0;
+      for (const { key } of TOPICS) {
+        const val = scoreObj.topic_scores?.[key]?.score ?? 0;
+        topicScores[key] = val;
+        overall += val * normalizedWeights[key];
+      }
+      return {
+        region,
+        overall_score: isCustomActive
+          ? Number(overall.toFixed(2))
+          : (scoreObj.overall_score ?? Number(overall.toFixed(2))),
+        topic_scores: topicScores,
+        stateObj: agentStates[region],
+        scoreObj,
+      };
+    })
     .sort((a, b) => {
-      const diff =
-        (regionScores[b]?.overall_score ?? 0) - (regionScores[a]?.overall_score ?? 0);
+      const diff = b.overall_score - a.overall_score;
       if (diff !== 0) return diff;
-      return analysis.regions.indexOf(a) - analysis.regions.indexOf(b);
+      const findingDiff =
+        (b.stateObj?.findings?.length ?? 0) - (a.stateObj?.findings?.length ?? 0);
+      if (findingDiff !== 0) return findingDiff;
+      return analysis.regions.indexOf(a.region) - analysis.regions.indexOf(b.region);
     });
 
-  const rows = ordered.map((region, index) => {
-    const scoreObj = regionScores[region];
-    const stateObj = agentStates[region];
-    return {
-      region,
-      rank: index + 1,
-      status: stateObj?.status ?? "completed",
-      overall_score: scoreObj.overall_score,
-      topic_scores: {
-        demand: scoreObj.topic_scores?.demand?.score ?? 0,
-        competitors: scoreObj.topic_scores?.competitors?.score ?? 0,
-        regulations: scoreObj.topic_scores?.regulations?.score ?? 0,
-        distribution: scoreObj.topic_scores?.distribution?.score ?? 0,
-      },
-      finding_count: stateObj?.findings?.length ?? 0,
-      open_gap_count: stateObj?.open_gaps?.length ?? 0,
-      cited_finding_ids: scoreObj.cited_finding_ids ?? [],
-    };
-  });
+  const rows = ordered.map((item, index) => ({
+    region: item.region,
+    rank: index + 1,
+    status: item.stateObj?.status ?? "completed",
+    overall_score: item.overall_score,
+    topic_scores: item.topic_scores,
+    finding_count: item.stateObj?.findings?.length ?? 0,
+    open_gap_count: item.stateObj?.open_gaps?.length ?? 0,
+    cited_finding_ids: item.scoreObj.cited_finding_ids ?? [],
+  }));
 
   const topicLeaders = {};
   for (const { key } of TOPICS) {
@@ -93,7 +118,7 @@ function buildComparisonModel(analysis) {
           )
         : 0,
     topicLeaders,
-    isFinal: false,
+    isFinal: Boolean(analysis.comparison),
   };
 }
 
@@ -106,10 +131,41 @@ function getFindingsById(analysis, region) {
   return map;
 }
 
-export function ScoreTable({ analysis }) {
+export function ScoreTable({ analysis, canSaveWeights = false, onSaveWeights = null }) {
   const [showRationales, setShowRationales] = useState(false);
+  const [showWeights, setShowWeights] = useState(false);
+  const [rawWeights, setRawWeights] = useState(() => extractInitialWeights(analysis));
+  const [savingWeights, setSavingWeights] = useState(false);
+  const [weightError, setWeightError] = useState(null);
 
-  const model = useMemo(() => buildComparisonModel(analysis), [analysis]);
+  useEffect(() => {
+    setRawWeights(extractInitialWeights(analysis));
+    setWeightError(null);
+  }, [analysis?.id, analysis?.scoring_weights]);
+
+  const normalizedWeights = useMemo(() => normalizeWeights(rawWeights), [rawWeights]);
+  const pctMap = useMemo(() => toPercentMap(normalizedWeights), [normalizedWeights]);
+  const baselineWeights = useMemo(() => extractInitialWeights(analysis), [analysis]);
+  const isCustomActive = !weightsEqual(rawWeights, baselineWeights);
+  const isDefaultActive = weightsEqual(rawWeights, DEFAULT_WEIGHTS);
+
+  const model = useMemo(
+    () => buildComparisonModel(analysis, normalizedWeights, isCustomActive),
+    [analysis, normalizedWeights, isCustomActive]
+  );
+
+  async function handlePersistWeights() {
+    if (!onSaveWeights) return;
+    setSavingWeights(true);
+    setWeightError(null);
+    try {
+      await onSaveWeights(analysis.id, normalizedWeights);
+    } catch (err) {
+      setWeightError(err?.message || "Failed to save custom scoring weights.");
+    } finally {
+      setSavingWeights(false);
+    }
+  }
 
   if (!model) {
     const isRunning = analysis.status === "pending" || analysis.status === "running";
@@ -151,22 +207,114 @@ export function ScoreTable({ analysis }) {
     <section className="card" aria-label="Region score comparison">
       <div className="score-header">
         <div>
-          <h2>Side-by-Side Region Score Comparison</h2>
+          <div className="landing-preview-title-row">
+            <h2>Side-by-Side Region Score Comparison</h2>
+            {isCustomActive && <span className="leader-badge">Custom weights</span>}
+          </div>
           <p className="muted-text">
-            Weighted formula: 35% Demand + 25% Competitors + 20% Regulations + 20%
+            Weighted formula: {pctMap.demand}% Demand + {pctMap.competitors}%
+            Competitors + {pctMap.regulations}% Regulations + {pctMap.distribution}%
             Distribution (0–100 scale)
           </p>
         </div>
         {Object.keys(regionScores).length > 0 && (
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => setShowRationales((prev) => !prev)}
-          >
-            {showRationales ? "Hide Rationales" : "Show Rationales & Citations"}
-          </button>
+          <div className="score-header-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              aria-expanded={showWeights}
+              onClick={() => setShowWeights((prev) => !prev)}
+            >
+              {showWeights ? "Hide Weights" : "Adjust Weights"}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setShowRationales((prev) => !prev)}
+            >
+              {showRationales ? "Hide Rationales" : "Show Rationales & Citations"}
+            </button>
+          </div>
         )}
       </div>
+
+      {showWeights && Object.keys(regionScores).length > 0 && (
+        <div className="weights-panel" aria-label="Custom scoring weights">
+          <div className="chip-row" role="group" aria-label="Weight presets">
+            {WEIGHT_PRESETS.map((preset) => {
+              const selected = weightsEqual(rawWeights, preset.weights);
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`chip ${selected ? "chip--selected" : ""}`}
+                  title={preset.description}
+                  onClick={() => {
+                    setRawWeights({ ...preset.weights });
+                    setWeightError(null);
+                  }}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="weights-slider-grid">
+            {TOPICS.map(({ key, label }) => (
+              <div key={key} className="weight-slider-item">
+                <div className="weight-slider-head">
+                  <label htmlFor={`weight-slider-${key}`}>{label}</label>
+                  <span className="weight-pct-value">{pctMap[key]}%</span>
+                </div>
+                <input
+                  id={`weight-slider-${key}`}
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={rawWeights[key]}
+                  onChange={(event) => {
+                    const nextVal = Number(event.target.value);
+                    setRawWeights((prev) => ({ ...prev, [key]: nextVal }));
+                    setWeightError(null);
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+
+          {weightError && (
+            <p className="form-error" role="alert">
+              {weightError}
+            </p>
+          )}
+
+          <div className="weights-actions">
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              disabled={isDefaultActive}
+              onClick={() => {
+                setRawWeights({ ...DEFAULT_WEIGHTS });
+                setWeightError(null);
+              }}
+            >
+              Reset Default (35/25/20/20)
+            </button>
+            {canSaveWeights && onSaveWeights && (
+              <button
+                type="button"
+                className="btn-primary btn-sm"
+                disabled={savingWeights || !isCustomActive}
+                onClick={() => void handlePersistWeights()}
+              >
+                {savingWeights ? "Saving..." : "Save Weights"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {isRunning && pendingRegions.length > 0 && (
         <div className="state-banner state-banner--loading" role="status">
@@ -255,7 +403,9 @@ export function ScoreTable({ analysis }) {
               })}
             </tr>
 
-            {TOPICS.map(({ key, label, weightPct, weight }) => {
+            {TOPICS.map(({ key, label }) => {
+              const weight = normalizedWeights[key];
+              const weightPct = `${pctMap[key]}%`;
               const leaderRegion = model.topicLeaders[key]?.leader_region;
               return (
                 <tr key={key}>
@@ -264,9 +414,7 @@ export function ScoreTable({ analysis }) {
                   </th>
                   {model.rows.map((row) => {
                     const topicScore = row.topic_scores[key] ?? 0;
-                    const weighted =
-                      regionScores[row.region]?.topic_scores?.[key]?.weighted_score ??
-                      topicScore * weight;
+                    const weighted = topicScore * weight;
                     const isTopicLeader =
                       model.rows.length > 1 && leaderRegion === row.region;
                     return (

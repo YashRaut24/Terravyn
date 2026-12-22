@@ -55,11 +55,13 @@ from server.schemas import (
     ShareLinkResponse,
     TraceEvent,
     TraceKind,
+    UpdateScoringWeightsRequest,
     UserPublic,
     WhatIfPriceRequest,
     WhatIfResponse,
 )
-from server.scoring import simulate_what_if_pricing
+from server.comparison import compare_regions
+from server.scoring import reweight_region_score, simulate_what_if_pricing
 from server.services.analysis_runner import claim_and_execute_analysis
 from server.services.error_mapping import sanitize_analysis_error
 from server.services.event_broker import (
@@ -103,6 +105,7 @@ def create_analysis(
         price_band=payload.price_band,
         target_customer=payload.target_customer,
         regions=payload.regions,
+        scoring_weights=payload.scoring_weights,
         status="pending",
     )
     save_analysis(db, analysis)
@@ -773,3 +776,36 @@ def delete_analysis_share_link(
             detail="Share link not found.",
         )
     return {"status": "revoked", "id": share_id}
+
+
+@router.patch("/{analysis_id}/weights", response_model=Analysis)
+def update_analysis_weights(
+    analysis_id: str,
+    payload: UpdateScoringWeightsRequest,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> Analysis:
+    """Recompute deterministic weighted scores and rankings with custom weights."""
+    analysis = load_owned_analysis(db, analysis_id, current_user)
+    if not analysis.region_scores:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only analyses with calculated region scores can be re-weighted.",
+        )
+
+    try:
+        normalized = payload.weights.as_normalized_dict()
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+
+    analysis.scoring_weights = payload.weights
+    analysis.region_scores = {
+        region: reweight_region_score(score, normalized)
+        for region, score in analysis.region_scores.items()
+    }
+    analysis.comparison = compare_regions(analysis)
+    save_analysis(db, analysis, sync_traces=False)
+    return analysis

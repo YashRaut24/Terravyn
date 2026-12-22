@@ -207,3 +207,11 @@ export async function getSharedSnapshot(token) {
   const { data } = await apiClient.get(`/api/v1/shared/${encodeURIComponent(token)}`);
   return data;
 }
+
+export async function updateAnalysisWeights(analysisId, weights) {
+  const { data } = await apiClient.patch(
+    `/api/v1/analyses/${encodeURIComponent(analysisId)}/weights`,
+    { weights }
+  );
+  return data;
+}

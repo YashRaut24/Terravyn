@@ -7,6 +7,7 @@ import {
   logoutUser,
   setUnauthorizedHandler,
   getAnalysis,
+  updateAnalysisWeights,
 } from "./api/client";
 import { AnalysisForm } from "./components/AnalysisForm";
 import { ApprovalPanel } from "./components/ApprovalPanel";
@@ -554,6 +555,21 @@ export function App() {
     [pushToast]
   );
 
+  const handleSaveWeights = useCallback(
+    async (analysisId, weights) => {
+      try {
+        const updated = await updateAnalysisWeights(analysisId, weights);
+        handleAnalysisUpdate(updated);
+        pushToast("Custom scoring weights saved.", "success");
+      } catch (err) {
+        const message = getErrorMessage(err, "Failed to save custom scoring weights.");
+        pushToast(message, "error");
+        throw new Error(message);
+      }
+    },
+    [handleAnalysisUpdate, pushToast]
+  );
+
   const openWorkspaceTab = useCallback(() => {
     const nextPath = selectedId ? buildAnalysisPath(selectedId) : "/";
     setPage("workspace");
@@ -895,7 +911,11 @@ export function App() {
                   onApproved={handleAnalysisUpdate}
                   onDeleted={handleAnalysisDeleted}
                 />
-                <ScoreTable analysis={selectedAnalysis} />
+                <ScoreTable
+                  analysis={selectedAnalysis}
+                  canSaveWeights={Boolean(user)}
+                  onSaveWeights={handleSaveWeights}
+                />
                 <WhatIfPricing
                   analysis={selectedAnalysis}
                   onAnalysisSaved={handleAnalysisUpdate}

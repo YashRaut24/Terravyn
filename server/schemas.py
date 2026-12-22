@@ -158,6 +158,24 @@ class UsageMetrics(Schema):
     model_usage: dict[str, dict[str, int | float]] = Field(default_factory=dict)
 
 
+class ScoringWeights(Schema):
+    demand: float = Field(default=0.35, ge=0.0)
+    competitors: float = Field(default=0.25, ge=0.0)
+    regulations: float = Field(default=0.20, ge=0.0)
+    distribution: float = Field(default=0.20, ge=0.0)
+
+    def as_normalized_dict(self) -> dict[Topic, float]:
+        total = self.demand + self.competitors + self.regulations + self.distribution
+        if total <= 0:
+            raise ValueError("At least one scoring weight must be greater than zero.")
+        return {
+            "demand": self.demand / total,
+            "competitors": self.competitors / total,
+            "regulations": self.regulations / total,
+            "distribution": self.distribution / total,
+        }
+
+
 class Analysis(Schema):
     id: str = Field(default_factory=lambda: str(uuid4()))
     owner_id: str | None = None
@@ -169,6 +187,7 @@ class Analysis(Schema):
     plan: ResearchPlan | None = None
     agent_states: dict[str, AgentState] = Field(default_factory=dict)
     region_scores: dict[str, RegionScore] = Field(default_factory=dict)
+    scoring_weights: ScoringWeights | None = None
     comparison: RegionComparison | None = None
     report: MarketEntryPlan | None = None
     trace: list[TraceEvent] = Field(default_factory=list)
@@ -216,6 +235,7 @@ class CreateAnalysisRequest(Schema):
     price_band: str = Field(min_length=1, max_length=80)
     target_customer: str = Field(min_length=1, max_length=200)
     regions: list[str] = Field(min_length=1, max_length=MAX_REGIONS_PER_ANALYSIS)
+    scoring_weights: ScoringWeights | None = None
 
     @field_validator("product", "price_band", "target_customer")
     @classmethod
@@ -396,6 +416,10 @@ class CreateShareLinkRequest(Schema):
     expires_in_hours: int = Field(default=168, ge=1, le=720)
 
 
+class UpdateScoringWeightsRequest(Schema):
+    weights: ScoringWeights
+
+
 class ShareLinkListItem(Schema):
     id: str
     analysis_id: str
@@ -420,6 +444,7 @@ class SharedAnalysisSnapshot(Schema):
     approval_note: str | None = None
     agent_states: dict[str, AgentState] = Field(default_factory=dict)
     region_scores: dict[str, RegionScore] = Field(default_factory=dict)
+    scoring_weights: ScoringWeights | None = None
     comparison: RegionComparison | None = None
     report: MarketEntryPlan | None = None
     trace: list[TraceEvent] = Field(default_factory=list)

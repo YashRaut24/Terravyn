@@ -60,19 +60,61 @@ class ScoringResponse(BaseModel):
     summary: str = Field(min_length=1)
 
 
-def calculate_weighted_score(topic_scores: Mapping[Topic, float]) -> float:
+def normalize_topic_weights(
+    weights: Mapping[Topic, float] | None = None,
+) -> dict[Topic, float]:
+    """Normalize topic weights so they sum to 1.0, falling back to TOPIC_WEIGHTS."""
+    if weights is None:
+        return dict(TOPIC_WEIGHTS)
+    values = {topic: float(weights.get(topic, 0.0)) for topic in TOPIC_WEIGHTS}
+    if any(value < 0 for value in values.values()):
+        raise ValueError("Scoring weights must be non-negative.")
+    total = sum(values.values())
+    if total <= 0:
+        raise ValueError("At least one scoring weight must be greater than zero.")
+    return {topic: value / total for topic, value in values.items()}
+
+
+def calculate_weighted_score(
+    topic_scores: Mapping[Topic, float],
+    weights: Mapping[Topic, float] | None = None,
+) -> float:
     """Compute the 0-100 overall region score using the configured topic weights."""
     missing = set(TOPIC_WEIGHTS) - set(topic_scores)
     if missing:
         raise ValueError(f"Missing topic scores for: {sorted(missing)}")
 
+    active_weights = normalize_topic_weights(weights)
     total = 0.0
-    for topic, weight in TOPIC_WEIGHTS.items():
+    for topic, weight in active_weights.items():
         score = float(topic_scores[topic])
         if score < 0 or score > 100:
             raise ValueError(f"Score for {topic!r} must be between 0 and 100")
         total += score * weight
     return round(total, 2)
+
+
+def reweight_region_score(
+    region_score: RegionScore,
+    weights: Mapping[Topic, float] | None = None,
+) -> RegionScore:
+    """Return a copy of region_score recomputed with custom normalized topic weights."""
+    active_weights = normalize_topic_weights(weights)
+    updated_topics: dict[Topic, TopicScore] = {}
+    overall = 0.0
+    for topic, weight in active_weights.items():
+        existing = region_score.topic_scores[topic]
+        weighted = round(existing.score * weight, 2)
+        overall += existing.score * weight
+        updated_topics[topic] = existing.model_copy(
+            update={"weight": round(weight, 4), "weighted_score": weighted}
+        )
+    return region_score.model_copy(
+        update={
+            "topic_scores": updated_topics,
+            "overall_score": round(overall, 2),
+        }
+    )
 
 
 def _validate_evaluation(
