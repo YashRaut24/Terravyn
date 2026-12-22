@@ -24,6 +24,7 @@ AUTH_TOKENS_COLLECTION = "auth_tokens"
 SHARE_LINKS_COLLECTION = "share_links"
 DOCUMENTS_COLLECTION = "documents"
 DOCUMENT_CHUNKS_COLLECTION = "document_chunks"
+REPORT_FEEDBACK_COLLECTION = "report_feedback"
 DEFAULT_ANALYSIS_RETENTION_DAYS = 90
 
 _client_lock = threading.Lock()
@@ -160,3 +161,11 @@ def ensure_indexes(db: Database) -> None:
 
     doc_chunks = db[DOCUMENT_CHUNKS_COLLECTION]
     doc_chunks.create_index([("owner_id", 1), ("document_id", 1), ("chunk_index", 1)])
+
+    feedback = db[REPORT_FEEDBACK_COLLECTION]
+    feedback.create_index(
+        [("owner_id", 1), ("analysis_id", 1), ("target_key", 1)],
+        unique=True,
+    )
+    feedback.create_index([("analysis_id", 1)])
+    feedback.create_index([("owner_id", 1)])

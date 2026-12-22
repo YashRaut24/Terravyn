@@ -190,4 +190,48 @@ describe("ReportView", () => {
       expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument()
     );
   });
+
+  it("persists report vote and per-claim inaccurate/stale disputes to backend", async () => {
+    window.localStorage.clear();
+    const user = userEvent.setup();
+    const onNotify = vi.fn();
+    const analysis = makeAnalysis({ id: "persist-fb-1" });
+
+    vi.spyOn(api, "getAnalysisFeedback").mockResolvedValueOnce({
+      report_vote: null,
+      claim_disputes: {},
+    });
+    const voteSpy = vi.spyOn(api, "submitReportFeedback").mockResolvedValueOnce({
+      report_vote: "down",
+      claim_disputes: {},
+    });
+    const disputeSpy = vi.spyOn(api, "submitClaimDispute").mockResolvedValueOnce({
+      report_vote: "down",
+      claim_disputes: {
+        "f-north-america-demand": {
+          finding_id: "f-north-america-demand",
+          reason: "stale",
+          updated_at: "2026-12-22T10:00:00Z",
+        },
+      },
+    });
+
+    render(<ReportView analysis={analysis} persistFeedback onNotify={onNotify} />);
+
+    await user.click(screen.getByRole("button", { name: /Needs work/i }));
+    await waitFor(() => expect(voteSpy).toHaveBeenCalledWith("persist-fb-1", "down"));
+
+    const staleButtons = screen.getAllByRole("button", { name: "Mark stale" });
+    await user.click(staleButtons[0]);
+    await waitFor(() =>
+      expect(disputeSpy).toHaveBeenCalledWith(
+        "persist-fb-1",
+        "f-north-america-demand",
+        "stale"
+      )
+    );
+    await waitFor(() =>
+      expect(screen.getAllByText("Flagged: stale").length).toBeGreaterThanOrEqual(1)
+    );
+  });
 });

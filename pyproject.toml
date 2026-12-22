@@ -28,6 +28,9 @@ dev = [
 observability = [
     "sentry-sdk[fastapi]>=2.0.0,<3.0.0",
 ]
+documents = [
+    "pypdf>=7.0.0",
+]
 
 [tool.setuptools.packages.find]
 include = ["server*", "eval*"]

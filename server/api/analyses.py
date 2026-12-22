@@ -35,6 +35,12 @@ from server.repositories.events import (
     load_stream_bootstrap_async,
     poll_stream_state_async,
 )
+from server.repositories.feedback import (
+    get_analysis_feedback,
+    get_quality_metrics_summary,
+    upsert_claim_dispute,
+    upsert_report_vote,
+)
 from server.repositories.mongo import ANALYSIS_JOBS_COLLECTION, get_database
 from server.repositories.shares import (
     create_share_link,
@@ -43,13 +49,16 @@ from server.repositories.shares import (
 )
 from server.schemas import (
     Analysis,
+    AnalysisFeedbackResponse,
     AnalysisListResponse,
     AnalysisStatus,
     ApproveAnalysisRequest,
+    ClaimDisputeRequest,
     CreateAnalysisRequest,
     CreateShareLinkRequest,
     ObservabilitySummary,
     RejectAnalysisRequest,
+    ReportFeedbackRequest,
     RerunAnalysisRequest,
     ShareLinkListItem,
     ShareLinkResponse,
@@ -157,8 +166,10 @@ def get_observability(
     current_user: UserPublic = Depends(get_current_user),
     db: Database = Depends(get_database),
 ) -> ObservabilitySummary:
-    """Return aggregated token-cost, cache-hit, and latency telemetry for current user."""
-    return get_observability_summary_from_db(db, owner_id=current_user.id)
+    """Return aggregated token-cost, cache-hit, latency, and quality feedback metrics."""
+    summary = get_observability_summary_from_db(db, owner_id=current_user.id)
+    quality = get_quality_metrics_summary(db, owner_id=current_user.id)
+    return summary.model_copy(update=quality)
 
 
 @router.get("/{analysis_id}", response_model=Analysis)
@@ -822,3 +833,51 @@ def update_analysis_weights(
     analysis.comparison = compare_regions(analysis)
     save_analysis(db, analysis, sync_traces=False)
     return analysis
+
+
+@router.get("/{analysis_id}/feedback", response_model=AnalysisFeedbackResponse)
+def read_analysis_feedback(
+    analysis_id: str,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> AnalysisFeedbackResponse:
+    """Return saved report thumbs vote and per-claim disputes for an owned analysis."""
+    load_owned_analysis(db, analysis_id, current_user)
+    return get_analysis_feedback(db, owner_id=current_user.id, analysis_id=analysis_id)
+
+
+@router.put("/{analysis_id}/feedback", response_model=AnalysisFeedbackResponse)
+def save_analysis_feedback(
+    analysis_id: str,
+    payload: ReportFeedbackRequest,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> AnalysisFeedbackResponse:
+    """Persist or clear report thumbs up/down feedback feeding into quality metrics."""
+    load_owned_analysis(db, analysis_id, current_user)
+    return upsert_report_vote(
+        db,
+        owner_id=current_user.id,
+        analysis_id=analysis_id,
+        vote=payload.vote,
+        note=payload.note,
+    )
+
+
+@router.put("/{analysis_id}/claims/dispute", response_model=AnalysisFeedbackResponse)
+def save_claim_dispute(
+    analysis_id: str,
+    payload: ClaimDisputeRequest,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Database = Depends(get_database),
+) -> AnalysisFeedbackResponse:
+    """Flag or clear a per-claim inaccuracy / staleness dispute for quality metrics."""
+    load_owned_analysis(db, analysis_id, current_user)
+    return upsert_claim_dispute(
+        db,
+        owner_id=current_user.id,
+        analysis_id=analysis_id,
+        finding_id=payload.finding_id,
+        reason=payload.reason,
+        note=payload.note,
+    )

@@ -244,3 +244,26 @@ export async function searchDocuments(query, { topK = 5, documentIds = null } = 
   });
   return data;
 }
+
+export async function getAnalysisFeedback(analysisId) {
+  const { data } = await apiClient.get(
+    `/api/v1/analyses/${encodeURIComponent(analysisId)}/feedback`
+  );
+  return data;
+}
+
+export async function submitReportFeedback(analysisId, vote, note = null) {
+  const { data } = await apiClient.put(
+    `/api/v1/analyses/${encodeURIComponent(analysisId)}/feedback`,
+    { vote, ...(note ? { note } : {}) }
+  );
+  return data;
+}
+
+export async function submitClaimDispute(analysisId, findingId, reason, note = null) {
+  const { data } = await apiClient.put(
+    `/api/v1/analyses/${encodeURIComponent(analysisId)}/claims/dispute`,
+    { finding_id: findingId, reason, ...(note ? { note } : {}) }
+  );
+  return data;
+}

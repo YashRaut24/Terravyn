@@ -19,6 +19,11 @@ describe("ObservabilityPage", () => {
       avg_duration_ms: 4250,
       avg_llm_latency_ms: 680,
       total_search_cache_hits: 19,
+      feedback_thumbs_up: 6,
+      feedback_thumbs_down: 2,
+      disputed_claims_count: 3,
+      disputed_inaccurate_count: 2,
+      disputed_stale_count: 1,
     });
 
     render(<ObservabilityPage />);
@@ -43,6 +48,9 @@ describe("ObservabilityPage", () => {
     expect(screen.getByText(/Completion: 3,400 \(22%\)/)).toBeInTheDocument();
     expect(screen.getByText(/\$0\.0123 avg \/ run/)).toBeInTheDocument();
     expect(screen.getByText(/1,540 avg \/ run/)).toBeInTheDocument();
+    expect(screen.getByText("Report Quality Feedback")).toBeInTheDocument();
+    expect(screen.getByText("75%")).toBeInTheDocument();
+    expect(screen.getByText(/2 inaccurate · 1 stale/)).toBeInTheDocument();
   });
 
   it("shows empty state when no runs exist and handles error retry", async () => {

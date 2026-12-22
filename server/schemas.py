@@ -348,6 +348,11 @@ class ObservabilitySummary(Schema):
     avg_duration_ms: float = 0.0
     avg_llm_latency_ms: float = 0.0
     total_search_cache_hits: int = 0
+    feedback_thumbs_up: int = 0
+    feedback_thumbs_down: int = 0
+    disputed_claims_count: int = 0
+    disputed_inaccurate_count: int = 0
+    disputed_stale_count: int = 0
 
 
 class UserPublic(Schema):
@@ -456,6 +461,29 @@ class DocumentChunkResult(Schema):
     chunk_index: int
     score: float
     content: str
+
+
+class ReportFeedbackRequest(Schema):
+    vote: Literal["up", "down", "clear"]
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ClaimDisputeRequest(Schema):
+    finding_id: str = Field(min_length=1, max_length=160)
+    reason: Literal["inaccurate", "stale", "unsupported", "clear"]
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ClaimDisputeRecord(Schema):
+    finding_id: str
+    reason: Literal["inaccurate", "stale", "unsupported"]
+    note: str | None = None
+    updated_at: datetime
+
+
+class AnalysisFeedbackResponse(Schema):
+    report_vote: Literal["up", "down"] | None = None
+    claim_disputes: dict[str, ClaimDisputeRecord] = Field(default_factory=dict)
 
 
 class ShareLinkListItem(Schema):

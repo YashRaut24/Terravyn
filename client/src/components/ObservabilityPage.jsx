@@ -263,6 +263,49 @@ export function ObservabilityPage() {
             </div>
           )}
 
+          <div className="quality-metrics-section">
+            <h3>Report Quality Feedback</h3>
+            <div className="observability-grid quality-metrics-grid">
+              <div className="metric-box">
+                <span className="metric-label">Helpful Votes</span>
+                <strong className="metric-value">
+                  👍 {formatNumber(summary.feedback_thumbs_up)}
+                </strong>
+              </div>
+              <div className="metric-box">
+                <span className="metric-label">Needs Work Votes</span>
+                <strong className="metric-value">
+                  👎 {formatNumber(summary.feedback_thumbs_down)}
+                </strong>
+              </div>
+              <div className="metric-box">
+                <span className="metric-label">Helpfulness Rate</span>
+                <strong className="metric-value">
+                  {Number(summary.feedback_thumbs_up ?? 0) +
+                    Number(summary.feedback_thumbs_down ?? 0) >
+                  0
+                    ? `${Math.round(
+                        (Number(summary.feedback_thumbs_up ?? 0) /
+                          (Number(summary.feedback_thumbs_up ?? 0) +
+                            Number(summary.feedback_thumbs_down ?? 0))) *
+                          100
+                      )}%`
+                    : "—"}
+                </strong>
+              </div>
+              <div className="metric-box">
+                <span className="metric-label">Disputed Claims</span>
+                <strong className="metric-value">
+                  {formatNumber(summary.disputed_claims_count)}
+                </strong>
+                <span className="metric-sub">
+                  {formatNumber(summary.disputed_inaccurate_count)} inaccurate ·{" "}
+                  {formatNumber(summary.disputed_stale_count)} stale
+                </span>
+              </div>
+            </div>
+          </div>
+
           {summary.total_analyses === 0 && (
             <p className="empty-state">
               No completed runs yet. Launch a market-entry analysis to populate token,

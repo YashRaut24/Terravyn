@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { createShareLink, listShareLinks, revokeShareLink } from "../api/client";
+import {
+  createShareLink,
+  getAnalysisFeedback,
+  listShareLinks,
+  revokeShareLink,
+  submitClaimDispute,
+  submitReportFeedback,
+} from "../api/client";
 import { getErrorMessage } from "../utils/errors";
 import {
   downloadReportCsv,
@@ -81,16 +88,25 @@ function formatTimestamp(iso) {
   return parsed.toLocaleString();
 }
 
-function ClaimItem({ claim, finding }) {
+function ClaimItem({
+  claim,
+  finding,
+  dispute = null,
+  canDispute = false,
+  onDispute = null,
+}) {
   const safeUrl = finding ? getSafeExternalUrl(finding.source_url) : null;
 
   return (
-    <li className="report-claim-item">
+    <li className={`report-claim-item ${dispute ? "report-claim-item--disputed" : ""}`}>
       <div className="report-claim-main">
         <p className="report-claim-statement">{claim.statement}</p>
-        <span className={`confidence-pill confidence-pill--${claim.confidence}`}>
-          {claim.confidence} confidence
-        </span>
+        <div className="report-claim-pills">
+          {dispute && <span className="dispute-pill">Flagged: {dispute.reason}</span>}
+          <span className={`confidence-pill confidence-pill--${claim.confidence}`}>
+            {claim.confidence} confidence
+          </span>
+        </div>
       </div>
       <div className="report-claim-source">
         {finding ? (
@@ -119,6 +135,40 @@ function ClaimItem({ claim, finding }) {
           <span className="source-text">Finding ID: {claim.finding_id}</span>
         )}
       </div>
+      {canDispute && claim.finding_id && (
+        <div
+          className="claim-dispute-actions"
+          role="group"
+          aria-label="Claim quality feedback"
+        >
+          <button
+            type="button"
+            className={`dispute-btn ${dispute?.reason === "inaccurate" ? "dispute-btn--active" : ""}`}
+            aria-pressed={dispute?.reason === "inaccurate"}
+            onClick={() =>
+              onDispute?.(
+                claim.finding_id,
+                dispute?.reason === "inaccurate" ? "clear" : "inaccurate"
+              )
+            }
+          >
+            Mark inaccurate
+          </button>
+          <button
+            type="button"
+            className={`dispute-btn ${dispute?.reason === "stale" ? "dispute-btn--active" : ""}`}
+            aria-pressed={dispute?.reason === "stale"}
+            onClick={() =>
+              onDispute?.(
+                claim.finding_id,
+                dispute?.reason === "stale" ? "clear" : "stale"
+              )
+            }
+          >
+            Mark stale
+          </button>
+        </div>
+      )}
     </li>
   );
 }
@@ -129,6 +179,7 @@ export function ReportView({
   onNotify = null,
   readOnly = false,
   canShare = false,
+  persistFeedback = false,
 }) {
   const [viewMode, setViewMode] = useState("structured");
   const [copied, setCopied] = useState(false);
@@ -140,14 +191,31 @@ export function ReportView({
   const [latestShareUrl, setLatestShareUrl] = useState(null);
   const [activeShares, setActiveShares] = useState([]);
   const [feedback, setFeedback] = useState(() => readStoredFeedback(analysis?.id));
+  const [claimDisputes, setClaimDisputes] = useState({});
 
   useEffect(() => {
     setFeedback(readStoredFeedback(analysis?.id));
+    setClaimDisputes({});
     setShareOpen(false);
     setLatestShareUrl(null);
     setActiveShares([]);
     setShareError(null);
-  }, [analysis?.id]);
+
+    if (!persistFeedback || readOnly || !analysis?.id) return;
+    let cancelled = false;
+    void getAnalysisFeedback(analysis.id)
+      .then((data) => {
+        if (cancelled || !data) return;
+        setFeedback(data.report_vote ?? null);
+        setClaimDisputes(data.claim_disputes ?? {});
+      })
+      .catch(() => {
+        // Keep local fallback state silently if feedback fetch fails.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [analysis?.id, persistFeedback, readOnly]);
 
   async function handleToggleShare() {
     const nextOpen = !shareOpen;
@@ -219,8 +287,38 @@ export function ReportView({
     const next = feedback === vote ? null : vote;
     setFeedback(next);
     writeStoredFeedback(analysis?.id, next);
+    if (persistFeedback && !readOnly && analysis?.id) {
+      void submitReportFeedback(analysis.id, next ?? "clear")
+        .then((res) => {
+          if (res) {
+            setFeedback(res.report_vote ?? null);
+            setClaimDisputes(res.claim_disputes ?? {});
+          }
+        })
+        .catch(() => {
+          // Local vote already saved; ignore transient sync error.
+        });
+    }
     if (typeof onFeedback === "function") {
       onFeedback(next, analysis?.id);
+    }
+  }
+
+  async function handleClaimDispute(findingId, reason) {
+    if (!persistFeedback || readOnly || !analysis?.id) return;
+    try {
+      const res = await submitClaimDispute(analysis.id, findingId, reason);
+      setClaimDisputes(res?.claim_disputes ?? {});
+      if (reason === "clear") {
+        onNotify?.("Claim flag cleared.", "info");
+      } else {
+        onNotify?.(`Marked claim as ${reason} for quality metrics.`, "info");
+      }
+    } catch (err) {
+      onNotify?.(
+        getErrorMessage(err, "Unable to save claim feedback right now."),
+        "error"
+      );
     }
   }
 
@@ -453,6 +551,9 @@ export function ReportView({
                     key={`${claim.finding_id}-${index}`}
                     claim={claim}
                     finding={findingsById.get(claim.finding_id)}
+                    dispute={claimDisputes[claim.finding_id] ?? null}
+                    canDispute={persistFeedback && !readOnly}
+                    onDispute={(fid, reason) => void handleClaimDispute(fid, reason)}
                   />
                 ))}
               </ul>
@@ -489,6 +590,11 @@ export function ReportView({
                             key={`${plan.region}-${claim.finding_id}-${index}`}
                             claim={claim}
                             finding={findingsById.get(claim.finding_id)}
+                            dispute={claimDisputes[claim.finding_id] ?? null}
+                            canDispute={persistFeedback && !readOnly}
+                            onDispute={(fid, reason) =>
+                              void handleClaimDispute(fid, reason)
+                            }
                           />
                         ))}
                       </ul>

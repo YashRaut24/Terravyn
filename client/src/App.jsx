@@ -925,6 +925,7 @@ export function App() {
                   onFeedback={handleReportFeedback}
                   onNotify={pushToast}
                   canShare={Boolean(user)}
+                  persistFeedback={Boolean(user)}
                 />
                 <LiveTraceView
                   analysis={selectedAnalysis}

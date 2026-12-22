@@ -11,6 +11,7 @@ from server.repositories.mongo import (
     ANALYSIS_EVENT_COUNTERS_COLLECTION,
     ANALYSIS_EVENTS_COLLECTION,
     ANALYSIS_JOBS_COLLECTION,
+    REPORT_FEEDBACK_COLLECTION,
     SHARE_LINKS_COLLECTION,
     TRACES_COLLECTION,
     compute_retention_expiry,
@@ -561,6 +562,7 @@ def purge_expired_analyses(
     events_res = db[ANALYSIS_EVENTS_COLLECTION].delete_many({"analysis_id": {"$in": expired_ids}})
     counters_res = db[ANALYSIS_EVENT_COUNTERS_COLLECTION].delete_many({"_id": {"$in": expired_ids}})
     db[SHARE_LINKS_COLLECTION].delete_many({"analysis_id": {"$in": expired_ids}})
+    db[REPORT_FEEDBACK_COLLECTION].delete_many({"analysis_id": {"$in": expired_ids}})
     return {
         "analyses_deleted": int(getattr(analyses_res, "deleted_count", 0)),
         "traces_deleted": int(getattr(traces_res, "deleted_count", 0)),
@@ -591,4 +593,5 @@ def delete_analysis_from_db(
         db[ANALYSIS_EVENTS_COLLECTION].delete_many({"analysis_id": analysis_id})
         db[ANALYSIS_EVENT_COUNTERS_COLLECTION].delete_many({"_id": analysis_id})
         db[SHARE_LINKS_COLLECTION].delete_many({"analysis_id": analysis_id})
+        db[REPORT_FEEDBACK_COLLECTION].delete_many({"analysis_id": analysis_id})
     return deleted
