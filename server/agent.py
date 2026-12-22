@@ -13,6 +13,11 @@ from dotenv import load_dotenv
 from groq import Groq
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from server.comparison import compare_regions
+from server.documents import (
+    SearchPrivateDocumentsInput,
+    has_active_private_docs,
+    search_private_documents,
+)
 from server.grounding import apply_source_rule
 from server.llm import AnalysisBudget, budget_context, create_groq_client
 from server.prompts import (
@@ -217,6 +222,16 @@ def _run_analysis_impl(
 
     client = create_groq_client(api_key, client_cls=Groq)
     router = create_default_router()
+    if analysis.document_ids and has_active_private_docs():
+        router.register(
+            "search_private_documents",
+            (
+                "Search the user's uploaded private evidence files (sales data, "
+                "pricing sheets, memos) attached to this analysis."
+            ),
+            SearchPrivateDocumentsInput,
+            search_private_documents,
+        )
     check_cancelled()
     analysis.status = "running"
 

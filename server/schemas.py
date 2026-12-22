@@ -188,6 +188,7 @@ class Analysis(Schema):
     agent_states: dict[str, AgentState] = Field(default_factory=dict)
     region_scores: dict[str, RegionScore] = Field(default_factory=dict)
     scoring_weights: ScoringWeights | None = None
+    document_ids: list[str] = Field(default_factory=list)
     comparison: RegionComparison | None = None
     report: MarketEntryPlan | None = None
     trace: list[TraceEvent] = Field(default_factory=list)
@@ -236,6 +237,7 @@ class CreateAnalysisRequest(Schema):
     target_customer: str = Field(min_length=1, max_length=200)
     regions: list[str] = Field(min_length=1, max_length=MAX_REGIONS_PER_ANALYSIS)
     scoring_weights: ScoringWeights | None = None
+    document_ids: list[str] = Field(default_factory=list, max_length=10)
 
     @field_validator("product", "price_band", "target_customer")
     @classmethod
@@ -420,6 +422,42 @@ class UpdateScoringWeightsRequest(Schema):
     weights: ScoringWeights
 
 
+class UploadDocumentRequest(Schema):
+    filename: str = Field(min_length=1, max_length=160)
+    content_base64: str = Field(min_length=1, max_length=3_000_000)
+
+    @field_validator("filename")
+    @classmethod
+    def _clean_filename(cls, value: str) -> str:
+        cleaned = value.strip().replace("\\", "/").split("/")[-1]
+        if not cleaned or cleaned in {".", ".."}:
+            raise ValueError("Invalid filename.")
+        return cleaned
+
+
+class DocumentSummary(Schema):
+    id: str
+    filename: str
+    file_type: str
+    size_bytes: int
+    chunk_count: int
+    created_at: datetime
+
+
+class DocumentSearchRequest(Schema):
+    query: str = Field(min_length=1, max_length=400)
+    top_k: int = Field(default=5, ge=1, le=10)
+    document_ids: list[str] | None = None
+
+
+class DocumentChunkResult(Schema):
+    document_id: str
+    filename: str
+    chunk_index: int
+    score: float
+    content: str
+
+
 class ShareLinkListItem(Schema):
     id: str
     analysis_id: str
@@ -445,6 +483,7 @@ class SharedAnalysisSnapshot(Schema):
     agent_states: dict[str, AgentState] = Field(default_factory=dict)
     region_scores: dict[str, RegionScore] = Field(default_factory=dict)
     scoring_weights: ScoringWeights | None = None
+    document_ids: list[str] = Field(default_factory=list)
     comparison: RegionComparison | None = None
     report: MarketEntryPlan | None = None
     trace: list[TraceEvent] = Field(default_factory=list)

@@ -60,6 +60,7 @@ from server.schemas import (
     WhatIfPriceRequest,
     WhatIfResponse,
 )
+from server.documents import list_user_documents
 from server.comparison import compare_regions
 from server.scoring import reweight_region_score, simulate_what_if_pricing
 from server.services.analysis_runner import claim_and_execute_analysis
@@ -99,6 +100,17 @@ def create_analysis(
     broker: AnalysisEventBroker = Depends(get_event_broker),
 ) -> Analysis:
     """Create a new analysis, persist a durable queue job, and dispatch execution."""
+    validated_doc_ids: list[str] = []
+    if payload.document_ids:
+        owned_ids = {doc.id for doc in list_user_documents(db, current_user.id)}
+        unknown = [doc_id for doc_id in payload.document_ids if doc_id not in owned_ids]
+        if unknown:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="One or more attached documents were not found.",
+            )
+        validated_doc_ids = list(dict.fromkeys(payload.document_ids))
+
     analysis = Analysis(
         owner_id=current_user.id,
         product=payload.product,
@@ -106,6 +118,7 @@ def create_analysis(
         target_customer=payload.target_customer,
         regions=payload.regions,
         scoring_weights=payload.scoring_weights,
+        document_ids=validated_doc_ids,
         status="pending",
     )
     save_analysis(db, analysis)

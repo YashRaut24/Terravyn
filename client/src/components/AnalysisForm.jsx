@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { createAnalysis } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
+import { PrivateDocsPanel } from "./PrivateDocsPanel";
 
 const SUGGESTED_REGIONS = [
   "North America",
@@ -19,6 +20,7 @@ export function AnalysisForm({ onCreated, prefill = null }) {
   const [targetCustomer, setTargetCustomer] = useState("");
   const [regions, setRegions] = useState(["North America", "Western Europe"]);
   const [customRegion, setCustomRegion] = useState("");
+  const [selectedDocIds, setSelectedDocIds] = useState([]);
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -114,11 +116,13 @@ export function AnalysisForm({ onCreated, prefill = null }) {
         price_band: cleanedPriceBand,
         target_customer: cleanedCustomer,
         regions: finalRegions,
+        ...(selectedDocIds.length > 0 ? { document_ids: selectedDocIds } : {}),
       });
       onCreated(created);
       setProduct("");
       setTargetCustomer("");
       setCustomRegion("");
+      setSelectedDocIds([]);
     } catch (err) {
       setError(getErrorMessage(err, "Failed to create analysis."));
     } finally {
@@ -254,6 +258,11 @@ export function AnalysisForm({ onCreated, prefill = null }) {
           </p>
         </div>
       </div>
+
+      <PrivateDocsPanel
+        selectedDocIds={selectedDocIds}
+        onChangeSelected={setSelectedDocIds}
+      />
 
       {error && (
         <p className="form-error" role="alert">

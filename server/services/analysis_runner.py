@@ -6,6 +6,7 @@ import threading
 
 from pymongo.database import Database
 from server.agent import AnalysisCancelledError, run_analysis
+from server.documents import private_docs_context
 from server.queue import (
     claim_specific_analysis_job,
     make_worker_id,
@@ -90,7 +91,10 @@ def execute_analysis(
             )
 
         try:
-            with search_cache_context(db):
+            with (
+                search_cache_context(db),
+                private_docs_context(db, analysis.owner_id or "", analysis.document_ids),
+            ):
                 side_effect = getattr(run_analysis, "side_effect", None)
                 sig_target = side_effect if callable(side_effect) else run_analysis
                 accepts_should_cancel = False

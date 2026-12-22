@@ -22,6 +22,8 @@ SEARCH_CACHE_COLLECTION = "search_cache"
 RATE_LIMITS_COLLECTION = "rate_limits"
 AUTH_TOKENS_COLLECTION = "auth_tokens"
 SHARE_LINKS_COLLECTION = "share_links"
+DOCUMENTS_COLLECTION = "documents"
+DOCUMENT_CHUNKS_COLLECTION = "document_chunks"
 DEFAULT_ANALYSIS_RETENTION_DAYS = 90
 
 _client_lock = threading.Lock()
@@ -151,3 +153,10 @@ def ensure_indexes(db: Database) -> None:
     share_links.create_index([("token_hash", 1)], unique=True)
     share_links.create_index([("analysis_id", 1), ("owner_id", 1)])
     share_links.create_index([("expires_at", 1)], expireAfterSeconds=0)
+
+    documents = db[DOCUMENTS_COLLECTION]
+    documents.create_index([("id", 1)], unique=True)
+    documents.create_index([("owner_id", 1), ("created_at", -1)])
+
+    doc_chunks = db[DOCUMENT_CHUNKS_COLLECTION]
+    doc_chunks.create_index([("owner_id", 1), ("document_id", 1), ("chunk_index", 1)])

@@ -215,3 +215,32 @@ export async function updateAnalysisWeights(analysisId, weights) {
   );
   return data;
 }
+
+export async function uploadDocument({ filename, contentBase64 }) {
+  const { data } = await apiClient.post("/api/v1/documents", {
+    filename,
+    content_base64: contentBase64,
+  });
+  return data;
+}
+
+export async function listDocuments() {
+  const { data } = await apiClient.get("/api/v1/documents");
+  return data;
+}
+
+export async function deleteDocument(documentId) {
+  const { data } = await apiClient.delete(
+    `/api/v1/documents/${encodeURIComponent(documentId)}`
+  );
+  return data;
+}
+
+export async function searchDocuments(query, { topK = 5, documentIds = null } = {}) {
+  const { data } = await apiClient.post("/api/v1/documents/search", {
+    query,
+    top_k: topK,
+    ...(documentIds ? { document_ids: documentIds } : {}),
+  });
+  return data;
+}
