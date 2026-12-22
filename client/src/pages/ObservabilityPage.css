@@ -1,0 +1,133 @@
+.observability-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.observability-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-top: 1rem;
+}
+
+.observability-breakdowns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+
+.breakdown-card {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+
+.breakdown-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.breakdown-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--color-text-strong);
+}
+
+.stacked-bar {
+  display: flex;
+  width: 100%;
+  height: 0.75rem;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: var(--color-border);
+}
+
+.stacked-bar__seg {
+  height: 100%;
+}
+
+.stacked-bar__seg--ok,
+.legend-dot--ok {
+  background: #16a34a;
+}
+
+.stacked-bar__seg--fail,
+.legend-dot--fail {
+  background: #dc2626;
+}
+
+.stacked-bar__seg--other,
+.legend-dot--other {
+  background: #64748b;
+}
+
+.stacked-bar__seg--prompt,
+.legend-dot--prompt {
+  background: var(--color-primary);
+}
+
+.stacked-bar__seg--completion,
+.legend-dot--completion {
+  background: #0d9488;
+}
+
+.breakdown-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-3);
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+}
+
+.breakdown-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: var(--radius-pill);
+}
+
+.quality-metrics-section {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.quality-metrics-section h3 {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--color-text-strong);
+}
+
+.quality-metrics-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (min-width: 641px) and (max-width: 1024px) {
+  .observability-grid,
+  .quality-metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .observability-grid,
+  .observability-breakdowns,
+  .quality-metrics-grid {
+    grid-template-columns: 1fr;
+  }
+}

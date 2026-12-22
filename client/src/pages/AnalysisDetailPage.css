@@ -1,0 +1,12 @@
+.analysis-detail-page {
+  display: flex;
+  flex-direction: column;
+}
+
+.analysis-detail-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}

@@ -7,7 +7,8 @@ import {
   listAnalyses,
 } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
-import { CompareAnalysesView } from "./CompareAnalysesView";
+import { CompareAnalysesView } from "../components/CompareAnalysesView";
+import "./HistoryPage.css";
 
 const STATUS_OPTIONS = [
   "all",

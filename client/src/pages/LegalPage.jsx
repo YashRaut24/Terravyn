@@ -1,3 +1,5 @@
+import "./LegalPage.css";
+
 export function LegalPage({ doc = "terms", onBack }) {
   const isPrivacy = doc === "privacy";
 
@@ -6,7 +8,7 @@ export function LegalPage({ doc = "terms", onBack }) {
       className="card legal-card"
       aria-label={isPrivacy ? "Privacy Policy" : "Terms of Service"}
     >
-      <div className="section-header observability-header">
+      <div className="section-header legal-header">
         <div>
           <h2>{isPrivacy ? "Privacy Policy" : "Terms of Service"}</h2>
           <p className="muted-text">Last updated: December 2026 · Draft template</p>
@@ -43,7 +45,7 @@ export function LegalPage({ doc = "terms", onBack }) {
 
           <h3>4. Your GDPR &amp; Privacy Rights</h3>
           <p>
-            From the <strong>Account</strong> page you may download a complete JSON
+            From the <strong>Settings</strong> page you may download a complete JSON
             export of your account data, analyses, and traces, or permanently delete
             your account and cascade-delete associated records at any time.
           </p>
@@ -74,7 +76,7 @@ export function LegalPage({ doc = "terms", onBack }) {
           <h3>4. Account Termination</h3>
           <p>
             You may stop using Terravyn and permanently delete your account at any time
-            via the <strong>Account</strong> settings screen.
+            via the <strong>Settings</strong> screen.
           </p>
         </div>
       )}

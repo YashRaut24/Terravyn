@@ -8,6 +8,7 @@ import {
   rerunAnalysis,
 } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
+import "./ApprovalPanel.css";
 
 function defaultRegionFor(analysis) {
   return (
@@ -19,7 +20,9 @@ function defaultRegionFor(analysis) {
   );
 }
 
-export function ApprovalPanel({ analysis, onApproved, onDeleted }) {
+export function ApprovalPanel({ analysis, onApproved, onDeleted, userRole = "owner" }) {
+  const canDecide = userRole === "owner" || userRole === "approver";
+  const canManage = userRole === "owner";
   const [selectedRegion, setSelectedRegion] = useState(() =>
     defaultRegionFor(analysis)
   );
@@ -143,7 +146,12 @@ export function ApprovalPanel({ analysis, onApproved, onDeleted }) {
     >
       <div className="approval-header">
         <div>
-          <span className={`badge badge--${analysis.status}`}>{analysis.status}</span>
+          <div className="hitl-header-actions">
+            <span className={`badge badge--${analysis.status}`}>{analysis.status}</span>
+            {userRole && userRole !== "owner" && (
+              <span className={`badge badge--${userRole}`}>Role: {userRole}</span>
+            )}
+          </div>
           <h2>
             {isActive
               ? "Research In Progress"
@@ -190,7 +198,7 @@ export function ApprovalPanel({ analysis, onApproved, onDeleted }) {
               type="button"
               className="btn-danger"
               onClick={handleCancel}
-              disabled={submitting !== null}
+              disabled={submitting !== null || !canManage}
             >
               {submitting === "cancel" ? "Cancelling..." : "Cancel Run"}
             </button>
@@ -203,7 +211,7 @@ export function ApprovalPanel({ analysis, onApproved, onDeleted }) {
                   setError(null);
                   setShowRerun((prev) => !prev);
                 }}
-                disabled={submitting !== null}
+                disabled={submitting !== null || !canManage}
               >
                 {showRerun ? "Close Feedback" : "Re-run with Feedback"}
               </button>
@@ -212,7 +220,7 @@ export function ApprovalPanel({ analysis, onApproved, onDeleted }) {
                   type="button"
                   className="btn-danger btn-sm"
                   onClick={() => setConfirmDelete(true)}
-                  disabled={submitting !== null}
+                  disabled={submitting !== null || !canManage}
                 >
                   Delete
                 </button>
@@ -222,7 +230,7 @@ export function ApprovalPanel({ analysis, onApproved, onDeleted }) {
                     type="button"
                     className="btn-danger btn-sm"
                     onClick={handleDelete}
-                    disabled={submitting !== null}
+                    disabled={submitting !== null || !canManage}
                   >
                     {submitting === "delete" ? "Deleting..." : "Confirm Delete"}
                   </button>
@@ -259,6 +267,13 @@ export function ApprovalPanel({ analysis, onApproved, onDeleted }) {
         </p>
       )}
 
+      {!canDecide && (
+        <p className="rbac-notice" role="status">
+          View-only role — an approver or owner must approve, reject, rerun, or delete
+          this analysis.
+        </p>
+      )}
+
       {analysis.status === "awaiting_approval" && (
         <div className="approval-controls">
           <div className="form-field">
@@ -267,7 +282,7 @@ export function ApprovalPanel({ analysis, onApproved, onDeleted }) {
               id="approve-region-select"
               value={selectedRegion}
               onChange={(e) => setSelectedRegion(e.target.value)}
-              disabled={submitting !== null}
+              disabled={submitting !== null || !canDecide}
             >
               {analysis.regions.map((region) => (
                 <option key={region} value={region}>
@@ -287,7 +302,7 @@ export function ApprovalPanel({ analysis, onApproved, onDeleted }) {
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="e.g. Approved for Q1 pilot or Need deeper B2B competitor data"
-              disabled={submitting !== null}
+              disabled={submitting !== null || !canDecide}
             />
           </div>
 
@@ -296,7 +311,7 @@ export function ApprovalPanel({ analysis, onApproved, onDeleted }) {
               type="button"
               className="btn-approve"
               onClick={handleApprove}
-              disabled={submitting !== null}
+              disabled={submitting !== null || !canDecide}
             >
               {submitting === "approve" ? "Approving..." : "Approve"}
             </button>
@@ -304,7 +319,7 @@ export function ApprovalPanel({ analysis, onApproved, onDeleted }) {
               type="button"
               className="btn-warning"
               onClick={handleReject}
-              disabled={submitting !== null}
+              disabled={submitting !== null || !canDecide}
             >
               {submitting === "reject" ? "Rejecting..." : "Reject"}
             </button>

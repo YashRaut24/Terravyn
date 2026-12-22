@@ -7,6 +7,7 @@ import {
   requestPasswordReset,
 } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
+import "./AuthForm.css";
 
 const AUTH_MODES = ["login", "register"];
 
@@ -24,15 +25,20 @@ export function AuthForm({
   notice = null,
   onOpenLegal = null,
   showIntro = true,
+  initialMode = "login",
+  hideTabs = false,
+  initialResetOpen = false,
 }) {
   const initialResetToken = readInitialResetToken();
-  const [mode, setMode] = useState("login");
+  const [mode, setMode] = useState(initialMode);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
-  const [resetOpen, setResetOpen] = useState(Boolean(initialResetToken));
+  const [resetOpen, setResetOpen] = useState(
+    initialResetOpen || Boolean(initialResetToken)
+  );
   const [resetEmail, setResetEmail] = useState("");
   const [resetToken, setResetToken] = useState(initialResetToken);
   const [newPassword, setNewPassword] = useState("");
@@ -190,43 +196,45 @@ export function AuthForm({
           </p>
         </div>
 
-        <div
-          className="auth-tabs"
-          role="tablist"
-          aria-label="Auth mode"
-          onKeyDown={handleTabKeyDown}
-        >
-          <button
-            ref={(el) => {
-              tabRefs.current.login = el;
-            }}
-            id="auth-tab-login"
-            type="button"
-            role="tab"
-            aria-selected={mode === "login"}
-            aria-controls="auth-tabpanel"
-            tabIndex={mode === "login" ? 0 : -1}
-            className={`nav-tab ${mode === "login" ? "nav-tab--active" : ""}`}
-            onClick={() => switchMode("login")}
+        {!hideTabs && (
+          <div
+            className="auth-tabs"
+            role="tablist"
+            aria-label="Auth mode"
+            onKeyDown={handleTabKeyDown}
           >
-            Sign In
-          </button>
-          <button
-            ref={(el) => {
-              tabRefs.current.register = el;
-            }}
-            id="auth-tab-register"
-            type="button"
-            role="tab"
-            aria-selected={mode === "register"}
-            aria-controls="auth-tabpanel"
-            tabIndex={mode === "register" ? 0 : -1}
-            className={`nav-tab ${mode === "register" ? "nav-tab--active" : ""}`}
-            onClick={() => switchMode("register")}
-          >
-            Create Account
-          </button>
-        </div>
+            <button
+              ref={(el) => {
+                tabRefs.current.login = el;
+              }}
+              id="auth-tab-login"
+              type="button"
+              role="tab"
+              aria-selected={mode === "login"}
+              aria-controls="auth-tabpanel"
+              tabIndex={mode === "login" ? 0 : -1}
+              className={`auth-tab ${mode === "login" ? "auth-tab--active" : ""}`}
+              onClick={() => switchMode("login")}
+            >
+              Sign In
+            </button>
+            <button
+              ref={(el) => {
+                tabRefs.current.register = el;
+              }}
+              id="auth-tab-register"
+              type="button"
+              role="tab"
+              aria-selected={mode === "register"}
+              aria-controls="auth-tabpanel"
+              tabIndex={mode === "register" ? 0 : -1}
+              className={`auth-tab ${mode === "register" ? "auth-tab--active" : ""}`}
+              onClick={() => switchMode("register")}
+            >
+              Create Account
+            </button>
+          </div>
+        )}
       </div>
 
       <div
@@ -445,9 +453,9 @@ export function AuthForm({
 
   return (
     <div className="auth-layout">
-      <aside className="card landing-panel" aria-label="About Terravyn">
-        <span className="landing-eyebrow">Multi-Region Market Entry</span>
-        <h2 className="landing-title">
+      <aside className="card auth-intro-panel" aria-label="About Terravyn">
+        <span className="eyebrow">Multi-Region Market Entry</span>
+        <h2 className="auth-intro-title">
           Compare global markets with evidence-backed research.
         </h2>
         <p className="muted-text">
@@ -455,7 +463,7 @@ export function AuthForm({
           distribution—keeping every claim linked to verifiable sources.
         </p>
 
-        <ul className="landing-features">
+        <ul className="auth-intro-features">
           <li>
             <strong>Grounded reports &amp; citations</strong>
             <span>Every recommendation traces back to recorded evidence and gaps.</span>
@@ -472,17 +480,17 @@ export function AuthForm({
           </li>
         </ul>
 
-        <div className="landing-steps" aria-label="How it works">
-          <div className="landing-step">
-            <span className="landing-step-num">1</span>
+        <div className="auth-intro-steps" aria-label="How it works">
+          <div className="auth-intro-step">
+            <span className="auth-step-num">1</span>
             <span>Define product &amp; regions</span>
           </div>
-          <div className="landing-step">
-            <span className="landing-step-num">2</span>
+          <div className="auth-intro-step">
+            <span className="auth-step-num">2</span>
             <span>Inspect live trace &amp; scores</span>
           </div>
-          <div className="landing-step">
-            <span className="landing-step-num">3</span>
+          <div className="auth-intro-step">
+            <span className="auth-step-num">3</span>
             <span>Approve or iterate</span>
           </div>
         </div>

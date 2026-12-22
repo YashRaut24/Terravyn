@@ -1,6 +1,7 @@
 import { Component } from "react";
 
 import { captureClientException } from "../observability";
+import "./ErrorBoundary.css";
 
 export class ErrorBoundary extends Component {
   constructor(props) {
@@ -43,7 +44,7 @@ export class ErrorBoundary extends Component {
       "An unexpected error occurred while rendering this view.";
 
     return (
-      <main className="app-shell">
+      <main className="error-boundary-shell">
         <section className="card error-page-card" role="alert">
           <span className="error-page-code">500</span>
           <h1>Something went wrong</h1>

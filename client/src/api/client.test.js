@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as api from "./client";
 import {
   apiClient,
   getAnalysisStreamUrl,
@@ -123,5 +124,68 @@ describe("api/client", () => {
     const res = await getObservability();
     expect(res).toEqual({ total_analyses: 2 });
     expect(getSpy).toHaveBeenCalledWith("/api/v1/analyses/observability");
+  });
+
+  it("calls all remaining v1 REST helper wrappers cleanly", async () => {
+    const getSpy = vi.spyOn(apiClient, "get").mockResolvedValue({ data: {} });
+    const postSpy = vi.spyOn(apiClient, "post").mockResolvedValue({ data: {} });
+    const putSpy = vi.spyOn(apiClient, "put").mockResolvedValue({ data: {} });
+    const patchSpy = vi.spyOn(apiClient, "patch").mockResolvedValue({ data: {} });
+    const delSpy = vi.spyOn(apiClient, "delete").mockResolvedValue({ data: {} });
+
+    await api.checkHealth();
+    await api.getCurrentUser();
+    await api.requestEmailVerification();
+    await api.verifyEmailToken("tok");
+    await api.requestPasswordReset("a@x.com");
+    await api.confirmPasswordReset({ token: "tok", newPassword: "Password123!" });
+    await api.exportUserData();
+    await api.deleteUserAccount("pw");
+    await api.updateProfileName("Alice");
+    await api.changePassword({ currentPassword: "old", newPassword: "newpassword" });
+    await api.getUserQuota();
+    await api.listActiveSessions();
+    await api.revokeSession("s1");
+    await api.revokeOtherSessions();
+    await api.getNotificationPreferences();
+    await api.updateNotificationPreferences({ email_on_complete: true });
+    await api.sendTestNotification();
+    await api.createWorkspace("Team");
+    await api.listWorkspaces();
+    await api.addWorkspaceMember("w1", { email: "b@x.com", role: "viewer" });
+    await api.updateWorkspaceMemberRole("w1", "u2", "approver");
+    await api.removeWorkspaceMember("w1", "u2");
+    await api.shareAnalysisToWorkspace("w1", "a1");
+    await api.listWorkspaceAnalyses("w1");
+    await api.listAnalysisComments("a1");
+    await api.postAnalysisComment("a1", "Nice");
+    await api.deleteAnalysisComment("a1", "c1");
+    await api.createAnalysis({ product: "X" });
+    await api.listAnalyses({ limit: 5 });
+    await api.getAnalysis("a1");
+    await api.getAnalysisTraces("a1", { after_seq: 0 });
+    await api.approveAnalysis("a1", {});
+    await api.rejectAnalysis("a1", {});
+    await api.cancelAnalysis("a1");
+    await api.rerunAnalysis("a1", "focus");
+    await api.deleteAnalysis("a1");
+    await api.createShareLink("a1", 24);
+    await api.listShareLinks("a1");
+    await api.revokeShareLink("a1", "sh1");
+    await api.getSharedSnapshot("tok");
+    await api.updateAnalysisWeights("a1", { demand: 1 });
+    await api.uploadDocument({ filename: "a.txt", contentBase64: "QQ==" });
+    await api.listDocuments();
+    await api.deleteDocument("d1");
+    await api.searchDocuments("query", { topK: 2, documentIds: ["d1"] });
+    await api.getAnalysisFeedback("a1");
+    await api.submitReportFeedback("a1", "up", "Good");
+    await api.submitClaimDispute("a1", "f1", "stale", "Old");
+
+    expect(getSpy).toHaveBeenCalled();
+    expect(postSpy).toHaveBeenCalled();
+    expect(putSpy).toHaveBeenCalled();
+    expect(patchSpy).toHaveBeenCalled();
+    expect(delSpy).toHaveBeenCalled();
   });
 });

@@ -15,7 +15,7 @@ describe("NotFoundPage", () => {
     expect(screen.getByText("Page not found")).toBeInTheDocument();
     expect(screen.getByText("/missing/page")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Back to Workspace" }));
+    await user.click(screen.getByRole("button", { name: "Back to Dashboard" }));
     expect(onGoHome).toHaveBeenCalledTimes(1);
   });
 
@@ -23,6 +23,6 @@ describe("NotFoundPage", () => {
     render(
       <NotFoundPage pathname="/unknown" onGoHome={vi.fn()} authenticated={false} />
     );
-    expect(screen.getByRole("button", { name: "Back to Sign In" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to Home" })).toBeInTheDocument();
   });
 });

@@ -13,7 +13,8 @@ import {
   verifyEmailToken,
 } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
-import { NotificationsPanel } from "./NotificationsPanel";
+import { NotificationsPanel } from "../components/NotificationsPanel";
+import "./AccountPage.css";
 
 function formatDate(iso) {
   if (!iso) return "—";

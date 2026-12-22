@@ -55,4 +55,52 @@ describe("WorkspacesPage", () => {
     );
     expect(screen.getByText("Carol")).toBeInTheDocument();
   });
+
+  it("changes member roles, removes members, and opens shared analyses", async () => {
+    const user = userEvent.setup();
+    const onOpenAnalysis = vi.fn();
+    const ws = {
+      id: "ws-2",
+      name: "APAC",
+      owner_id: "u1",
+      my_role: "owner",
+      members: [
+        { user_id: "u1", name: "Alice", email: "alice@x.com", role: "owner" },
+        { user_id: "u2", name: "Bob", email: "bob@x.com", role: "approver" },
+      ],
+      created_at: "2026-12-22T10:00:00Z",
+    };
+    const shared = {
+      id: "a-shared",
+      product: "Cold Box",
+      price_band: "enterprise",
+      target_customer: "Logistics",
+      regions: ["Southeast Asia"],
+      status: "awaiting_approval",
+    };
+
+    vi.spyOn(api, "listWorkspaces").mockResolvedValueOnce([ws]);
+    vi.spyOn(api, "listWorkspaceAnalyses").mockResolvedValueOnce([shared]);
+    const roleSpy = vi.spyOn(api, "updateWorkspaceMemberRole").mockResolvedValueOnce({
+      ...ws,
+      members: [ws.members[0], { ...ws.members[1], role: "viewer" }],
+    });
+    const removeSpy = vi
+      .spyOn(api, "removeWorkspaceMember")
+      .mockResolvedValueOnce({ ...ws, members: [ws.members[0]] });
+    vi.spyOn(api, "getAnalysis").mockResolvedValueOnce(shared);
+
+    render(<WorkspacesPage onOpenAnalysis={onOpenAnalysis} onNotify={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText("Cold Box")).toBeInTheDocument());
+
+    await user.selectOptions(screen.getByLabelText("Role for Bob"), "viewer");
+    await waitFor(() => expect(roleSpy).toHaveBeenCalledWith("ws-2", "u2", "viewer"));
+
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(removeSpy).toHaveBeenCalledWith("ws-2", "u2"));
+
+    await user.click(screen.getByRole("button", { name: "Open Analysis" }));
+    await waitFor(() => expect(onOpenAnalysis).toHaveBeenCalledWith(shared));
+  });
 });

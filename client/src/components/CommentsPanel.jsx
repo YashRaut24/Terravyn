@@ -8,6 +8,7 @@ import {
   shareAnalysisToWorkspace,
 } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
+import "./CommentsPanel.css";
 
 function formatTime(iso) {
   if (!iso) return "";

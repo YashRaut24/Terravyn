@@ -1,0 +1,4 @@
+/* AnalysisForm styles (inherits shared form/chip/btn primitives from tokens.css) */
+.analysis-form-card .form-actions {
+  justify-content: space-between;
+}

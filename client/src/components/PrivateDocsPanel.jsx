@@ -7,6 +7,7 @@ import {
   uploadDocument,
 } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
+import "./PrivateDocsPanel.css";
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const ALLOWED_EXT_RE = /\.(csv|txt|md|pdf)$/i;
@@ -31,8 +32,12 @@ function formatBytes(bytes) {
   return `${(numeric / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function PrivateDocsPanel({ selectedDocIds, onChangeSelected }) {
-  const [open, setOpen] = useState(false);
+export function PrivateDocsPanel({
+  selectedDocIds = [],
+  onChangeSelected = () => {},
+  defaultOpen = false,
+}) {
+  const [open, setOpen] = useState(defaultOpen);
   const [docs, setDocs] = useState([]);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);

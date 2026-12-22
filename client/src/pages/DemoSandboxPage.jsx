@@ -1,9 +1,10 @@
 import { useState } from "react";
 
+import { LiveTraceView } from "../components/LiveTraceView";
+import { ReportView } from "../components/ReportView";
+import { ScoreTable } from "../components/ScoreTable";
 import { DEMO_PRESETS } from "../data/demoPresets";
-import { LiveTraceView } from "./LiveTraceView";
-import { ReportView } from "./ReportView";
-import { ScoreTable } from "./ScoreTable";
+import "./DemoSandboxPage.css";
 
 export function DemoSandboxPage({ onBack, onSignUp, onNotify = null }) {
   const [selectedId, setSelectedId] = useState(DEMO_PRESETS[0].id);
@@ -26,8 +27,8 @@ export function DemoSandboxPage({ onBack, onSignUp, onNotify = null }) {
       <section className="card demo-banner" aria-label="Guest demo sandbox">
         <div className="demo-banner-top">
           <div>
-            <div className="landing-preview-title-row">
-              <span className="landing-eyebrow">Read-Only Guest Sandbox</span>
+            <div className="demo-banner-title-row">
+              <span className="eyebrow">Read-Only Guest Sandbox</span>
               <span className="badge">No account required</span>
             </div>
             <h2>Explore a complete Terravyn market-entry analysis</h2>
@@ -63,12 +64,12 @@ export function DemoSandboxPage({ onBack, onSignUp, onNotify = null }) {
                 key={preset.id}
                 type="button"
                 aria-pressed={active}
-                className={`template-card ${active ? "template-card--active" : ""}`}
+                className={`demo-preset-card ${active ? "demo-preset-card--active" : ""}`}
                 onClick={() => setSelectedId(preset.id)}
               >
                 <strong>{preset.label}</strong>
                 <span className="muted-text">{preset.tagline}</span>
-                <span className="template-card-cta">
+                <span className="demo-preset-cta">
                   {active ? "Viewing report" : "View sample →"}
                 </span>
               </button>

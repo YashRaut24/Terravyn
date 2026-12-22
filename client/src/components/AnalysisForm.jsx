@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { createAnalysis } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
 import { PrivateDocsPanel } from "./PrivateDocsPanel";
+import "./AnalysisForm.css";
 
 const SUGGESTED_REGIONS = [
   "North America",

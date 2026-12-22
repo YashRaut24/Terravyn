@@ -1,0 +1,4 @@
+/* NotificationsPanel styles (inherits shared card/form primitives from tokens.css) */
+.notifications-panel-card {
+  margin-top: var(--space-5);
+}

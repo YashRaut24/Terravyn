@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { getAnalysis, getAnalysisStreamUrl } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
+import "./LiveTraceView.css";
 
 const TRACE_KINDS = ["plan", "action", "observation", "decision"];
 const TOPIC_WEIGHTS = {

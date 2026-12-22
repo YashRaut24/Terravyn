@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { getSharedSnapshot } from "../api/client";
+import { LiveTraceView } from "../components/LiveTraceView";
+import { ReportView } from "../components/ReportView";
+import { ScoreTable } from "../components/ScoreTable";
 import { getErrorMessage } from "../utils/errors";
-import { LiveTraceView } from "./LiveTraceView";
-import { ReportView } from "./ReportView";
-import { ScoreTable } from "./ScoreTable";
+import "./SharedReportPage.css";
 
 function formatDate(iso) {
   if (!iso) return "—";
@@ -49,11 +50,14 @@ export function SharedReportPage({ token, onBack, onNotify = null }) {
 
   return (
     <div className="shared-report-page">
-      <section className="card demo-banner" aria-label="Shared report snapshot">
-        <div className="demo-banner-top">
+      <section
+        className="card shared-report-banner"
+        aria-label="Shared report snapshot"
+      >
+        <div className="shared-report-top">
           <div>
-            <div className="landing-preview-title-row">
-              <span className="landing-eyebrow">Shared Snapshot</span>
+            <div className="shared-report-title-row">
+              <span className="eyebrow">Shared Snapshot</span>
               <span className="badge">Read-only</span>
             </div>
             <h2>{snapshot ? snapshot.product : "Shared Market-Entry Report"}</h2>

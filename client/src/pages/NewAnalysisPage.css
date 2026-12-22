@@ -1,0 +1,4 @@
+.new-analysis-page {
+  display: flex;
+  flex-direction: column;
+}

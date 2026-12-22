@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { getObservability } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
+import "./ObservabilityPage.css";
 
 function formatNumber(value) {
   return Number(value ?? 0).toLocaleString();

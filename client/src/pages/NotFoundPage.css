@@ -1,0 +1,4 @@
+/* NotFoundPage uses shared .error-page-* primitives from tokens.css */
+.not-found-card {
+  margin-top: 2.5rem;
+}

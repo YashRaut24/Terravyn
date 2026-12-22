@@ -10,6 +10,7 @@ import {
   updateWorkspaceMemberRole,
 } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
+import "./WorkspacesPage.css";
 
 export function WorkspacesPage({ onOpenAnalysis, onNotify }) {
   const [workspaces, setWorkspaces] = useState([]);

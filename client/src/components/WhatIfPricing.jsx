@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { getAnalysis, runWhatIfPricing } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
+import "./WhatIfPricing.css";
 
 const PRICE_PRESETS = ["budget", "mid-range", "premium", "enterprise"];
 const TOPICS = [

@@ -9,6 +9,7 @@ import {
   submitReportFeedback,
 } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
+import "./ReportView.css";
 import {
   downloadReportCsv,
   downloadReportHtml,

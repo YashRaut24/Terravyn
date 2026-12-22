@@ -8,6 +8,7 @@ import {
   toPercentMap,
   weightsEqual,
 } from "../utils/scoringWeights";
+import "./ScoreTable.css";
 
 const TOPICS = [
   { key: "demand", label: "Demand" },

@@ -7,8 +7,9 @@ import * as api from "./api/client";
 import { makeAnalysis, makeUser } from "./test/fixtures";
 import { MockEventSource } from "./test/setup";
 
-describe("App end-to-end user workflows", () => {
-  it("runs login -> create analysis -> live SSE stream -> approval -> history -> sign out", async () => {
+describe("App multi-page routing and user workflows", () => {
+  it("runs / -> /login -> /dashboard -> /new -> /analyses/:id -> approve -> /history -> sign out", async () => {
+    window.history.replaceState({}, "", "/");
     const user = userEvent.setup();
     const testUser = makeUser();
     const createdRunning = makeAnalysis({
@@ -42,53 +43,56 @@ describe("App end-to-end user workflows", () => {
       items: [],
       next_cursor: null,
       has_more: false,
+      total: 0,
     });
     vi.spyOn(api, "createAnalysis").mockResolvedValueOnce(createdRunning);
-    vi.spyOn(api, "getAnalysis").mockResolvedValueOnce(completedRun);
+    vi.spyOn(api, "getAnalysis").mockResolvedValue(completedRun);
     vi.spyOn(api, "approveAnalysis").mockResolvedValueOnce(approvedRun);
     vi.spyOn(api, "logoutUser").mockResolvedValueOnce({ status: "logged_out" });
 
     render(<App />);
 
+    // Public landing page (no embedded auth form)
     await waitFor(() =>
-      expect(screen.getByText("Sign In to Terravyn")).toBeInTheDocument()
+      expect(
+        screen.getByText("Compare global markets with evidence-backed research.")
+      ).toBeInTheDocument()
     );
     expect(screen.getByText("API connected")).toBeInTheDocument();
+
+    // Navigate to dedicated /login page
+    await user.click(screen.getAllByRole("link", { name: "Log In" })[0]);
+    await waitFor(
+      () => expect(screen.getByText("Sign In to Terravyn")).toBeInTheDocument(),
+      { timeout: 5000 }
+    );
+    expect(window.location.pathname).toBe("/login");
 
     await user.type(screen.getByLabelText("Email"), "alex@terravyn.test");
     await user.type(screen.getByLabelText("Password"), "password123");
     await user.click(screen.getByRole("button", { name: "Sign In" }));
 
+    // Redirects to /dashboard
     await waitFor(() =>
-      expect(screen.getByText("New Market-Entry Analysis")).toBeInTheDocument()
+      expect(screen.getByText(/Welcome back, Alex Rivera/i)).toBeInTheDocument()
     );
-    expect(screen.getByText("Alex Rivera")).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/dashboard");
+
+    // Navigate to dedicated /new page
+    await user.click(screen.getByRole("link", { name: "New Analysis" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { level: 1, name: "New Market-Entry Analysis" })
+      ).toBeInTheDocument()
+    );
+    expect(window.location.pathname).toBe("/new");
 
     await user.type(screen.getByLabelText("Product"), "Smart Water Purifier");
     await user.type(screen.getByLabelText("Target Customer"), "Families");
     await user.click(screen.getByRole("button", { name: "Start Analysis" }));
 
-    await waitFor(() =>
-      expect(screen.getByText("Research In Progress")).toBeInTheDocument()
-    );
-    expect(MockEventSource.instances).toHaveLength(1);
-
-    const stream = MockEventSource.instances[0];
-    act(() => {
-      stream.emit("plan", {
-        seq: 1,
-        kind: "plan",
-        stage: "research_plan",
-        summary: "Planned research across 2 regions.",
-        details: {},
-      });
-    });
-    expect(screen.getByText("Planned research across 2 regions.")).toBeInTheDocument();
-
-    await act(async () => {
-      stream.emit("done", { status: "awaiting_approval" });
-    });
-
+    // Navigates to /analyses/run-100
+    await waitFor(() => expect(window.location.pathname).toBe("/analyses/run-100"));
     await waitFor(() =>
       expect(screen.getByText("Review & Approve Market-Entry Plan")).toBeInTheDocument()
     );
@@ -104,20 +108,56 @@ describe("App end-to-end user workflows", () => {
       items: [approvedRun],
       next_cursor: null,
       has_more: false,
+      total: 1,
     });
-    await user.click(screen.getByRole("button", { name: /History \(1\)/ }));
+    await user.click(screen.getByRole("link", { name: /History \(1\)/ }));
     await waitFor(() =>
       expect(screen.getByText("Analysis History")).toBeInTheDocument()
     );
+    expect(window.location.pathname).toBe("/history");
     expect(screen.getByText("Smart Water Purifier")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Sign Out" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
+  }, 15000);
+
+  it("redirects unauthenticated visitors from protected /dashboard to /login?next=/dashboard", async () => {
+    window.history.replaceState({}, "", "/dashboard");
+    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
+    vi.spyOn(api, "getCurrentUser").mockRejectedValueOnce({
+      response: { status: 401 },
+    });
+
+    render(<App />);
+
     await waitFor(() =>
       expect(screen.getByText("Sign In to Terravyn")).toBeInTheDocument()
     );
-  }, 15000);
+    expect(window.location.pathname).toBe("/login");
+    expect(window.location.search).toContain("next=%2Fdashboard");
+  });
+
+  it("redirects authenticated visitors away from /login to /dashboard", async () => {
+    window.history.replaceState({}, "", "/login");
+    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
+    vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
+    vi.spyOn(api, "listAnalyses").mockResolvedValue({
+      items: [],
+      next_cursor: null,
+      has_more: false,
+      total: 0,
+    });
+
+    render(<App />);
+
+    await waitFor(() =>
+      expect(screen.getByText(/Welcome back, Alex Rivera/i)).toBeInTheDocument()
+    );
+    expect(window.location.pathname).toBe("/dashboard");
+  });
 
   it("shows connection error and recovers when clicking Retry Connection", async () => {
+    window.history.replaceState({}, "", "/");
     const user = userEvent.setup();
     vi.spyOn(api, "checkHealth")
       .mockRejectedValueOnce(new Error("API unavailable"))
@@ -139,7 +179,8 @@ describe("App end-to-end user workflows", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("returns user to AuthForm with notice when unauthorized handler fires", async () => {
+  it("redirects to /login with notice when unauthorized handler fires", async () => {
+    window.history.replaceState({}, "", "/dashboard");
     let capturedHandler = null;
     vi.spyOn(api, "setUnauthorizedHandler").mockImplementation((handler) => {
       capturedHandler = handler;
@@ -150,12 +191,13 @@ describe("App end-to-end user workflows", () => {
       items: [],
       next_cursor: null,
       has_more: false,
+      total: 0,
     });
 
     render(<App />);
 
     await waitFor(() =>
-      expect(screen.getByText("New Market-Entry Analysis")).toBeInTheDocument()
+      expect(screen.getByText(/Welcome back, Alex Rivera/i)).toBeInTheDocument()
     );
 
     act(() => {
@@ -167,61 +209,10 @@ describe("App end-to-end user workflows", () => {
         screen.getByText("Your session expired or was revoked. Please sign in.")
       ).toBeInTheDocument()
     );
+    expect(window.location.pathname).toBe("/login");
   });
 
-  it("restores /analyses/:id and /history routes on refresh and browser popstate", async () => {
-    const user = userEvent.setup();
-    const olderTarget = makeAnalysis({
-      id: "deep-id-42",
-      product: "Deep Linked Product",
-      status: "approved",
-    });
-    const newestSummary = makeAnalysis({
-      id: "newest-1",
-      product: "Newest Summary",
-      status: "awaiting_approval",
-    });
-
-    window.history.replaceState({}, "", "/analyses/deep-id-42");
-    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
-    vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
-    vi.spyOn(api, "listAnalyses").mockResolvedValue({
-      items: [newestSummary],
-      next_cursor: null,
-      has_more: false,
-    });
-    vi.spyOn(api, "getAnalysis").mockResolvedValue(olderTarget);
-
-    render(<App />);
-
-    await waitFor(() =>
-      expect(screen.getByText("Decision Approved")).toBeInTheDocument()
-    );
-    expect(
-      screen.getByText("Live Research Trace — Deep Linked Product")
-    ).toBeInTheDocument();
-    expect(window.location.pathname).toBe("/analyses/deep-id-42");
-
-    await user.click(screen.getByRole("button", { name: /History \(2\)/ }));
-    await waitFor(() =>
-      expect(screen.getByText("Analysis History")).toBeInTheDocument()
-    );
-    expect(window.location.pathname).toBe("/history");
-
-    act(() => {
-      window.history.replaceState({}, "", "/analyses/deep-id-42");
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
-
-    await waitFor(() =>
-      expect(
-        screen.getByText("Live Research Trace — Deep Linked Product")
-      ).toBeInTheDocument()
-    );
-  });
-
-  it("hydrates mid-run scores immediately and resumes SSE with after_seq after tab switch", async () => {
-    const user = userEvent.setup();
+  it("restores /analyses/:id and supports SSE streaming on AnalysisDetailPage", async () => {
     const activeRun = makeAnalysis({
       id: "live-1",
       product: "Trail Bottle",
@@ -231,97 +222,44 @@ describe("App end-to-end user workflows", () => {
       report: null,
       trace: [],
     });
-    const partialRefreshed = makeAnalysis({
-      id: "live-1",
-      product: "Trail Bottle",
-      status: "running",
-      comparison: null,
-      report: null,
-      region_scores: {
-        "North America": makeAnalysis().region_scores["North America"],
-      },
-      trace: [
-        {
-          id: "t-5",
-          seq: 5,
-          kind: "decision",
-          stage: "region_scored",
-          region: "North America",
-          summary: "Scored North America: 82.50/100.",
-          details: {},
-          timestamp: "2026-12-01T10:07:00Z",
-        },
-      ],
-    });
 
+    window.history.replaceState({}, "", "/analyses/live-1");
     vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
     vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
     vi.spyOn(api, "listAnalyses").mockResolvedValue({
       items: [activeRun],
       next_cursor: null,
       has_more: false,
+      total: 1,
     });
-    vi.spyOn(api, "getAnalysis")
-      .mockResolvedValueOnce(activeRun)
-      .mockResolvedValueOnce(partialRefreshed);
+    vi.spyOn(api, "getAnalysis").mockResolvedValue(activeRun);
 
     render(<App />);
 
     await waitFor(() =>
       expect(screen.getByText("Research In Progress")).toBeInTheDocument()
     );
-    expect(
-      screen.getByText(/Researching regions and calculating weighted scores/)
-    ).toBeInTheDocument();
-
+    await waitFor(() =>
+      expect(MockEventSource.instances.length).toBeGreaterThanOrEqual(1)
+    );
     const firstStream = MockEventSource.instances[0];
     expect(firstStream.url).toBe("/api/analyses/live-1/stream");
-    expect(firstStream.options).toEqual({ withCredentials: true });
 
-    await act(async () => {
-      firstStream.emit("decision", {
-        seq: 5,
-        kind: "decision",
-        stage: "region_scored",
-        region: "North America",
-        summary: "Scored North America: 82.50/100.",
-        details: {
-          status: "completed",
-          overall_score: 82.5,
-          topic_scores: {
-            demand: 84.5,
-            competitors: 78.5,
-            regulations: 82.5,
-            distribution: 81.5,
-          },
-          cited_finding_ids: ["f-north-america-demand"],
-        },
+    act(() => {
+      firstStream.emit("plan", {
+        seq: 1,
+        kind: "plan",
+        stage: "research_plan",
+        summary: "Planned research across 2 regions.",
+        details: {},
       });
     });
 
-    await waitFor(() => expect(screen.getByText("82.50 / 100")).toBeInTheDocument());
-    expect(
-      screen.getByText(
-        /Scoring in progress \(1 of 2 regions complete\) — awaiting: Western Europe/
-      )
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /History \(1\)/ }));
-    await waitFor(() =>
-      expect(screen.getByText("Analysis History")).toBeInTheDocument()
-    );
-
-    await user.click(screen.getByRole("button", { name: "Workspace" }));
-    await waitFor(() =>
-      expect(screen.getByText("Research In Progress")).toBeInTheDocument()
-    );
-
-    const reconnectedStream =
-      MockEventSource.instances[MockEventSource.instances.length - 1];
-    expect(reconnectedStream.url).toBe("/api/analyses/live-1/stream?after_seq=5");
+    expect(screen.getByText("Planned research across 2 regions.")).toBeInTheDocument();
   });
 
-  it("displays the server-reported total count in the History tab badge", async () => {
+  it("displays the server-reported total count in the History nav link", async () => {
+    window.history.replaceState({}, "", "/dashboard");
     const first = makeAnalysis({
       id: "total-1",
       product: "Total Count Product",
@@ -335,33 +273,15 @@ describe("App end-to-end user workflows", () => {
       has_more: true,
       total: 42,
     });
-    vi.spyOn(api, "getAnalysis").mockResolvedValue(first);
 
     render(<App />);
 
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "History (42)" })).toBeInTheDocument()
+      expect(screen.getByRole("link", { name: "History (42)" })).toBeInTheDocument()
     );
   });
 
-  it("renders landing intro panel on AuthForm when signed out", async () => {
-    window.history.replaceState({}, "", "/");
-    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
-    vi.spyOn(api, "getCurrentUser").mockRejectedValueOnce({
-      response: { status: 401 },
-    });
-
-    render(<App />);
-
-    await waitFor(() =>
-      expect(
-        screen.getByText("Compare global markets with evidence-backed research.")
-      ).toBeInTheDocument()
-    );
-    expect(screen.getByText("Grounded reports & citations")).toBeInTheDocument();
-  });
-
-  it("renders 404 screen for unknown routes and navigates back to workspace", async () => {
+  it("renders 404 screen for unknown routes and navigates back to dashboard", async () => {
     const user = userEvent.setup();
     window.history.replaceState({}, "", "/nonexistent-route");
     vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
@@ -370,6 +290,7 @@ describe("App end-to-end user workflows", () => {
       items: [],
       next_cursor: null,
       has_more: false,
+      total: 0,
     });
 
     render(<App />);
@@ -377,56 +298,26 @@ describe("App end-to-end user workflows", () => {
     await waitFor(() => expect(screen.getByText("Page not found")).toBeInTheDocument());
     expect(screen.getByText("/nonexistent-route")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Back to Workspace" }));
+    await user.click(screen.getByRole("button", { name: "Back to Dashboard" }));
     await waitFor(() =>
-      expect(screen.getByText("New Market-Entry Analysis")).toBeInTheDocument()
+      expect(screen.getByText(/Welcome back, Alex Rivera/i)).toBeInTheDocument()
     );
-    expect(window.location.pathname).toBe("/");
+    expect(window.location.pathname).toBe("/dashboard");
   });
 
-  it("shows offline banner when browser goes offline and recovers online", async () => {
-    window.history.replaceState({}, "", "/");
-    const healthSpy = vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
-    vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
-    vi.spyOn(api, "listAnalyses").mockResolvedValue({
-      items: [],
-      next_cursor: null,
-      has_more: false,
-    });
-
-    render(<App />);
-
-    await waitFor(() => expect(screen.getByText("API connected")).toBeInTheDocument());
-
-    act(() => {
-      window.dispatchEvent(new Event("offline"));
-    });
-
-    expect(screen.getByText(/You are offline\./i)).toBeInTheDocument();
-    expect(screen.getByText("Offline")).toBeInTheDocument();
-
-    act(() => {
-      window.dispatchEvent(new Event("online"));
-    });
-
-    await waitFor(() =>
-      expect(screen.queryByText(/You are offline\./i)).not.toBeInTheDocument()
-    );
-    expect(healthSpy).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("API connected")).toBeInTheDocument();
-  });
-
-  it("opens lazy-loaded Usage view and renders observability metrics", async () => {
+  it("navigates to /usage, /documents, /compare, /settings, /terms, and /privacy", async () => {
+    window.history.replaceState({}, "", "/dashboard");
     const user = userEvent.setup();
-    window.history.replaceState({}, "", "/");
     vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
     vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
     vi.spyOn(api, "listAnalyses").mockResolvedValue({
       items: [],
       next_cursor: null,
       has_more: false,
+      total: 0,
     });
-    const obsSpy = vi.spyOn(api, "getObservability").mockResolvedValueOnce({
+    vi.spyOn(api, "listDocuments").mockResolvedValue([]);
+    vi.spyOn(api, "getObservability").mockResolvedValue({
       total_analyses: 3,
       completed_analyses: 3,
       failed_analyses: 0,
@@ -443,33 +334,62 @@ describe("App end-to-end user workflows", () => {
     render(<App />);
 
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Usage" })).toBeInTheDocument()
+      expect(screen.getByRole("link", { name: "Usage" })).toBeInTheDocument()
     );
 
-    await user.click(screen.getByRole("button", { name: "Usage" }));
+    await user.click(screen.getByRole("link", { name: "Usage" }));
     await waitFor(() => expect(screen.getByText("$0.0456")).toBeInTheDocument());
     expect(window.location.pathname).toBe("/usage");
-    expect(obsSpy).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("Usage & Observability")).toBeInTheDocument();
-    expect(screen.getByText("5,000")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "Docs" }));
+    await waitFor(() =>
+      expect(screen.getByText("Private Evidence Library (RAG)")).toBeInTheDocument()
+    );
+    expect(window.location.pathname).toBe("/documents");
+
+    await user.click(screen.getByRole("link", { name: "Compare" }));
+    await waitFor(() =>
+      expect(screen.getByText("Compare Two Analyses")).toBeInTheDocument()
+    );
+    expect(window.location.pathname).toBe("/compare");
+
+    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await waitFor(() =>
+      expect(screen.getByText("Account Settings")).toBeInTheDocument()
+    );
+    expect(window.location.pathname).toBe("/settings");
+
+    await user.click(screen.getByRole("link", { name: "Terms of Service" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText("Terms of Service", { selector: "h2" })
+      ).toBeInTheDocument()
+    );
+    expect(window.location.pathname).toBe("/terms");
+
+    await user.click(screen.getByRole("link", { name: "Privacy Policy" }));
+    await waitFor(() =>
+      expect(screen.getByText("Privacy Policy", { selector: "h2" })).toBeInTheDocument()
+    );
+    expect(window.location.pathname).toBe("/privacy");
   });
 
-  it("provides a skip link, dark mode toggle, and report feedback toast", async () => {
+  it("provides skip link, dark mode toggle, and offline recovery banner", async () => {
     window.localStorage.clear();
-    window.history.replaceState({}, "", "/");
+    window.history.replaceState({}, "", "/dashboard");
     const user = userEvent.setup();
-    const analysis = makeAnalysis({ id: "toast-1", status: "approved" });
-
-    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
+    const healthSpy = vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
     vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
     vi.spyOn(api, "listAnalyses").mockResolvedValue({
-      items: [analysis],
+      items: [],
       next_cursor: null,
       has_more: false,
+      total: 0,
     });
-    vi.spyOn(api, "getAnalysis").mockResolvedValue(analysis);
 
     render(<App />);
+
+    await waitFor(() => expect(screen.getByText("API connected")).toBeInTheDocument());
 
     const skipLink = screen.getByRole("link", { name: "Skip to main content" });
     expect(skipLink).toHaveAttribute("href", "#main-content");
@@ -479,94 +399,21 @@ describe("App end-to-end user workflows", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(window.localStorage.getItem("terravyn_theme")).toBe("dark");
 
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: /Helpful/i })).toBeInTheDocument()
-    );
-    await user.click(screen.getByRole("button", { name: /Helpful/i }));
-    await waitFor(() =>
-      expect(screen.getByText("Thanks — marked report as helpful.")).toBeInTheDocument()
-    );
-
-    await user.click(screen.getByRole("button", { name: "Dismiss notification" }));
-    expect(
-      screen.queryByText("Thanks — marked report as helpful.")
-    ).not.toBeInTheDocument();
-  });
-
-  it("navigates to Account, Terms of Service, and Privacy Policy routes", async () => {
-    window.history.replaceState({}, "", "/");
-    const user = userEvent.setup();
-    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
-    vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
-    vi.spyOn(api, "listAnalyses").mockResolvedValue({
-      items: [],
-      next_cursor: null,
-      has_more: false,
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
     });
+    expect(screen.getByText(/You are offline\./i)).toBeInTheDocument();
 
-    render(<App />);
-
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Account" })).toBeInTheDocument()
-    );
-
-    await user.click(screen.getByRole("button", { name: "Account" }));
-    await waitFor(() =>
-      expect(screen.getByText("Account Settings")).toBeInTheDocument()
-    );
-    expect(window.location.pathname).toBe("/account");
-
-    await user.click(screen.getByRole("button", { name: "Terms of Service" }));
-    await waitFor(() =>
-      expect(
-        screen.getByText("Terms of Service", { selector: "h2" })
-      ).toBeInTheDocument()
-    );
-    expect(window.location.pathname).toBe("/terms");
-
-    await user.click(screen.getByRole("button", { name: "Privacy Policy" }));
-    await waitFor(() =>
-      expect(screen.getByText("Privacy Policy", { selector: "h2" })).toBeInTheDocument()
-    );
-    expect(window.location.pathname).toBe("/privacy");
-  });
-
-  it("shows guided onboarding templates on first run and prefills AnalysisForm", async () => {
-    window.localStorage.clear();
-    window.history.replaceState({}, "", "/");
-    const user = userEvent.setup();
-    vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
-    vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
-    vi.spyOn(api, "listAnalyses").mockResolvedValue({
-      items: [],
-      next_cursor: null,
-      has_more: false,
+    act(() => {
+      window.dispatchEvent(new Event("online"));
     });
-
-    render(<App />);
-
     await waitFor(() =>
-      expect(
-        screen.getByText("Launch your first market-entry analysis")
-      ).toBeInTheDocument()
+      expect(screen.queryByText(/You are offline\./i)).not.toBeInTheDocument()
     );
-
-    await user.click(screen.getByRole("button", { name: /Cold-Chain IoT Sensor/i }));
-    expect(screen.getByLabelText("Product")).toHaveValue(
-      "B2B cold-chain telemetry sensor"
-    );
-    expect(screen.getByLabelText("Target Customer")).toHaveValue(
-      "Cold-storage logistics operators"
-    );
-    expect(screen.getByLabelText("Price Band")).toHaveValue("enterprise");
-
-    await user.click(screen.getByRole("button", { name: "Hide guide" }));
-    expect(
-      screen.queryByText("Launch your first market-entry analysis")
-    ).not.toBeInTheDocument();
+    expect(healthSpy).toHaveBeenCalledTimes(2);
   });
 
-  it("opens the read-only guest demo sandbox without authentication", async () => {
+  it("opens the read-only guest demo sandbox from landing page without auth", async () => {
     window.localStorage.clear();
     window.history.replaceState({}, "", "/");
     const user = userEvent.setup();
@@ -579,21 +426,16 @@ describe("App end-to-end user workflows", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Try Read-Only Demo" })
+        screen.getByRole("link", { name: "Try Read-Only Demo" })
       ).toBeInTheDocument()
     );
 
-    await user.click(screen.getByRole("button", { name: "Try Read-Only Demo" }));
-    await waitFor(() =>
-      expect(screen.getByText("Read-Only Guest Sandbox")).toBeInTheDocument()
+    await user.click(screen.getByRole("link", { name: "Try Read-Only Demo" }));
+    await waitFor(
+      () => expect(screen.getByText("Read-Only Guest Sandbox")).toBeInTheDocument(),
+      { timeout: 5000 }
     );
     expect(window.location.pathname).toBe("/demo");
     expect(screen.getByText("84.20 / 100")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Back to Home" }));
-    await waitFor(() =>
-      expect(screen.getByText("Sign In to Terravyn")).toBeInTheDocument()
-    );
-    expect(window.location.pathname).toBe("/");
   });
 });

@@ -6,6 +6,7 @@ import {
   updateNotificationPreferences,
 } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
+import "./NotificationsPanel.css";
 
 export function NotificationsPanel({ onNotify }) {
   const [emailOnComplete, setEmailOnComplete] = useState(false);

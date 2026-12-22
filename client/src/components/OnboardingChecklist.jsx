@@ -1,3 +1,5 @@
+import "./OnboardingChecklist.css";
+
 const STARTER_TEMPLATES = [
   {
     id: "tpl-bottle",
@@ -33,7 +35,7 @@ export function OnboardingChecklist({ onUseTemplate, onDismiss }) {
     <section className="card onboarding-card" aria-label="Getting started guide">
       <div className="onboarding-header">
         <div>
-          <span className="landing-eyebrow">First Run Guide</span>
+          <span className="eyebrow">First Run Guide</span>
           <h2>Launch your first market-entry analysis</h2>
           <p className="muted-text">
             Pick a starter template below to pre-fill the form, or enter your own
@@ -49,15 +51,15 @@ export function OnboardingChecklist({ onUseTemplate, onDismiss }) {
 
       <ol className="onboarding-steps">
         <li>
-          <span className="landing-step-num">1</span>
+          <span className="onboarding-step-num">1</span>
           <span>Describe your product, price band, and customer segment.</span>
         </li>
         <li>
-          <span className="landing-step-num">2</span>
+          <span className="onboarding-step-num">2</span>
           <span>Choose 1–5 regions to compare side by side.</span>
         </li>
         <li>
-          <span className="landing-step-num">3</span>
+          <span className="onboarding-step-num">3</span>
           <span>
             Watch the live research trace, review citations, and approve the winner.
           </span>

@@ -119,4 +119,24 @@ describe("ApprovalPanel", () => {
     expect(deleteSpy).toHaveBeenCalledWith(rejected.id);
     expect(onDeleted).toHaveBeenCalledWith(rejected.id);
   });
+
+  it("disables decision and owner actions for viewer role (RBAC)", () => {
+    const awaiting = makeAnalysis({ status: "awaiting_approval" });
+
+    render(
+      <ApprovalPanel
+        analysis={awaiting}
+        userRole="viewer"
+        onApproved={vi.fn()}
+        onDeleted={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("Role: viewer")).toBeInTheDocument();
+    expect(screen.getByText(/View-only role/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Re-run with Feedback" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+  });
 });

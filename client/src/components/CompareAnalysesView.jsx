@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { getAnalysis } from "../api/client";
 import { getErrorMessage } from "../utils/errors";
+import "./CompareAnalysesView.css";
 
 const TOPICS = [
   { key: "demand", label: "Demand" },

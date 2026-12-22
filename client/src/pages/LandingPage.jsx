@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 
-import { AuthForm } from "./AuthForm";
+import { useAuth } from "../context/AuthContext";
+import { Link } from "../router/Router";
+import "./LandingPage.css";
 
 const PREVIEW_TABS = [
   { id: "scores", label: "Score Comparison" },
@@ -68,19 +70,10 @@ const SAMPLE_TRACE = [
   },
 ];
 
-export function LandingPage({
-  onAuthenticated,
-  notice = null,
-  onOpenLegal = null,
-  onOpenDemo = null,
-}) {
+export function LandingPage() {
+  const { user } = useAuth();
   const [previewTab, setPreviewTab] = useState("scores");
-  const authSectionRef = useRef(null);
   const previewSectionRef = useRef(null);
-
-  function scrollToAuth() {
-    authSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
 
   function scrollToPreview() {
     previewSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -90,10 +83,10 @@ export function LandingPage({
     <div className="landing-page">
       <section className="card landing-hero" aria-label="Product overview">
         <div className="landing-hero-copy">
-          <span className="landing-eyebrow">Multi-Region Market Entry</span>
-          <h2 className="landing-hero-title">
+          <span className="eyebrow">Multi-Region Market Entry</span>
+          <h1 className="landing-hero-title">
             Compare global markets with evidence-backed research.
-          </h2>
+          </h1>
           <p className="muted-text landing-hero-subtitle">
             Terravyn coordinates AI research across demand, competitors, regulations,
             and distribution—linking every recommendation to recorded citations,
@@ -101,19 +94,30 @@ export function LandingPage({
           </p>
 
           <div className="landing-hero-actions">
-            <button type="button" className="btn-primary" onClick={scrollToAuth}>
-              Get Started Free
-            </button>
-            {onOpenDemo && (
-              <button type="button" className="btn-secondary" onClick={onOpenDemo}>
-                Try Read-Only Demo
-              </button>
+            {user ? (
+              <Link to="/dashboard" className="btn-primary">
+                Go to Dashboard
+              </Link>
+            ) : (
+              <>
+                <Link to="/signup" className="btn-primary">
+                  Get Started Free
+                </Link>
+                <Link to="/login" className="btn-secondary">
+                  Log In
+                </Link>
+              </>
             )}
+            <Link to="/demo" className="btn-secondary">
+              Try Read-Only Demo
+            </Link>
             <button type="button" className="btn-secondary" onClick={scrollToPreview}>
               Explore Sample Output
             </button>
           </div>
+        </div>
 
+        <div className="landing-feature-card">
           <ul className="landing-features">
             <li>
               <strong>Grounded reports &amp; citations</strong>
@@ -129,21 +133,13 @@ export function LandingPage({
               </span>
             </li>
             <li>
-              <strong>Weighted scoring &amp; what-if pricing</strong>
+              <strong>Private RAG, custom weights &amp; teams</strong>
               <span>
-                Compare regions deterministically and stress-test alternate price bands.
+                Upload internal PDFs/CSVs, adjust scoring weights, and review with
+                role-based approval gates.
               </span>
             </li>
           </ul>
-        </div>
-
-        <div className="landing-auth-slot" id="get-started" ref={authSectionRef}>
-          <AuthForm
-            onAuthenticated={onAuthenticated}
-            notice={notice}
-            onOpenLegal={onOpenLegal}
-            showIntro={false}
-          />
         </div>
       </section>
 
@@ -291,40 +287,60 @@ export function LandingPage({
           </ol>
         )}
 
-        {onOpenDemo && (
-          <div className="landing-preview-footer">
-            <button type="button" className="btn-secondary" onClick={onOpenDemo}>
-              Open Full Interactive Sandbox →
-            </button>
-          </div>
-        )}
+        <div className="landing-preview-footer">
+          <Link to="/demo" className="btn-secondary">
+            Open Full Interactive Sandbox →
+          </Link>
+        </div>
       </section>
 
       <section className="card landing-workflow" aria-label="How Terravyn works">
-        <div className="landing-steps landing-steps--wide">
+        <div className="landing-steps">
           <div className="landing-step-card">
             <span className="landing-step-num">1</span>
             <h3>Define Product &amp; Regions</h3>
             <p className="muted-text">
-              Start from scratch or a guided starter template with up to 5 regions.
+              Start from scratch or a guided starter template with up to 5 regions and
+              private PDF/CSV evidence.
             </p>
           </div>
           <div className="landing-step-card">
             <span className="landing-step-num">2</span>
             <h3>Inspect Live Trace &amp; Scores</h3>
             <p className="muted-text">
-              Follow tool calls, retries, and weighted citations streaming over SSE.
+              Follow tool calls, retries, and weighted citations streaming over SSE in
+              real time.
             </p>
           </div>
           <div className="landing-step-card">
             <span className="landing-step-num">3</span>
             <h3>Simulate, Approve or Rerun</h3>
             <p className="muted-text">
-              Test alternate price bands, export reports, or request targeted reruns.
+              Test alternate price bands, compare runs side by side, and approve with
+              team RBAC workflows.
             </p>
           </div>
         </div>
       </section>
+
+      {!user && (
+        <section className="card landing-cta-band" aria-label="Get started">
+          <div>
+            <h2>Ready to run your first regional analysis?</h2>
+            <p className="muted-text">
+              Create a free account or inspect the pre-seeded interactive sandbox.
+            </p>
+          </div>
+          <div className="page-header-actions">
+            <Link to="/signup" className="btn-primary">
+              Create Free Account
+            </Link>
+            <Link to="/demo" className="btn-secondary">
+              Explore Sandbox
+            </Link>
+          </div>
+        </section>
+      )}
     </div>
   );
 }
