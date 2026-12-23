@@ -45,7 +45,8 @@ def set_shared_search_cache_db(db: "Database | None") -> None:
 
 def get_shared_search_cache_db() -> "Database | None":
     """Return the active context or process-wide database for shared cache."""
-    return _cache_db_var.get() or _default_cache_db
+    db = _cache_db_var.get()
+    return db if db is not None else _default_cache_db
 
 
 @contextmanager

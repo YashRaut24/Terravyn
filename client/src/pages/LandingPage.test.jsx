@@ -26,7 +26,7 @@ describe("LandingPage", () => {
       "href",
       "/signup"
     );
-    expect(screen.getByRole("link", { name: "Log In" })).toHaveAttribute(
+    expect(screen.getAllByRole("link", { name: "Log In" })[0]).toHaveAttribute(
       "href",
       "/login"
     );

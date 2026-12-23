@@ -11,6 +11,9 @@ from server.web_tools import (
     WebSearchInput,
     clear_search_cache,
     get_search_cache_stats,
+    get_shared_search_cache_db,
+    search_cache_context,
+    set_shared_search_cache_db,
     web_search,
 )
 
@@ -207,6 +210,23 @@ class SearchCacheUnitTests(unittest.TestCase):
         self.assertIsNone(cache.get("q2", 1))
         self.assertEqual(cache.get("q1", 1), [{"title": "1"}])
         self.assertEqual(cache.get("q3", 1), [{"title": "3"}])
+
+    def test_shared_search_cache_db_handles_pymongo_no_bool(self):
+        class StrictNoBoolDb:
+            def __bool__(self):
+                raise NotImplementedError(
+                    "Database objects do not implement truth value testing or bool()."
+                )
+
+        ctx_db = StrictNoBoolDb()
+        default_db = StrictNoBoolDb()
+        set_shared_search_cache_db(default_db)
+        try:
+            self.assertIs(get_shared_search_cache_db(), default_db)
+            with search_cache_context(ctx_db):
+                self.assertIs(get_shared_search_cache_db(), ctx_db)
+        finally:
+            set_shared_search_cache_db(None)
 
 
 if __name__ == "__main__":
