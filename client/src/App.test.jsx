@@ -55,10 +55,10 @@ describe("App multi-page routing and user workflows", () => {
     // Public landing page (no embedded auth form)
     await waitFor(() =>
       expect(
-        screen.getByText("Compare global markets with evidence-backed research.")
+        screen.getByText(/Know which market to launch in next/i)
       ).toBeInTheDocument()
     );
-    expect(screen.getByText("API connected")).toBeInTheDocument();
+    expect(screen.getByText("Online")).toBeInTheDocument();
 
     // Navigate to dedicated /login page
     await user.click(screen.getAllByRole("link", { name: "Log In" })[0]);
@@ -171,11 +171,11 @@ describe("App multi-page routing and user workflows", () => {
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent("API unavailable")
     );
-    expect(screen.getByText("API offline")).toBeInTheDocument();
+    expect(screen.getByText("Service offline")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Retry Connection" }));
 
-    await waitFor(() => expect(screen.getByText("API connected")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Online")).toBeInTheDocument());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -343,7 +343,7 @@ describe("App multi-page routing and user workflows", () => {
 
     await user.click(screen.getByRole("link", { name: "Docs" }));
     await waitFor(() =>
-      expect(screen.getByText("Private Evidence Library (RAG)")).toBeInTheDocument()
+      expect(screen.getByText("Your Company Documents")).toBeInTheDocument()
     );
     expect(window.location.pathname).toBe("/documents");
 
@@ -389,7 +389,7 @@ describe("App multi-page routing and user workflows", () => {
 
     render(<App />);
 
-    await waitFor(() => expect(screen.getByText("API connected")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Online")).toBeInTheDocument());
 
     const skipLink = screen.getByRole("link", { name: "Skip to main content" });
     expect(skipLink).toHaveAttribute("href", "#main-content");
@@ -426,11 +426,13 @@ describe("App multi-page routing and user workflows", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByRole("link", { name: "Try Read-Only Demo" })
+        screen.getByRole("link", { name: /Open a read-only sample report/i })
       ).toBeInTheDocument()
     );
 
-    await user.click(screen.getByRole("link", { name: "Try Read-Only Demo" }));
+    await user.click(
+      screen.getByRole("link", { name: /Open a read-only sample report/i })
+    );
     await waitFor(
       () => expect(screen.getByText("Read-Only Guest Sandbox")).toBeInTheDocument(),
       { timeout: 5000 }

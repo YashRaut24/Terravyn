@@ -465,33 +465,31 @@ export function AuthForm({
 
         <ul className="auth-intro-features">
           <li>
-            <strong>Grounded reports &amp; citations</strong>
-            <span>Every recommendation traces back to recorded evidence and gaps.</span>
+            <strong>Reports backed by real sources</strong>
+            <span>Every recommendation links to recorded evidence and open gaps.</span>
           </li>
           <li>
-            <strong>Live agent trace</strong>
-            <span>
-              Watch planning, tool calls, retries, and scoring stream in real time.
-            </span>
+            <strong>Live research progress</strong>
+            <span>Watch each step, search result, and score update in real time.</span>
           </li>
           <li>
-            <strong>Weighted scoring &amp; what-if pricing</strong>
-            <span>Stress-test price bands and approve or rerun with feedback.</span>
+            <strong>Custom scoring &amp; price testing</strong>
+            <span>Test different price ranges and approve or rerun with feedback.</span>
           </li>
         </ul>
 
         <div className="auth-intro-steps" aria-label="How it works">
           <div className="auth-intro-step">
             <span className="auth-step-num">1</span>
-            <span>Define product &amp; regions</span>
+            <span>Enter product &amp; regions</span>
           </div>
           <div className="auth-intro-step">
             <span className="auth-step-num">2</span>
-            <span>Inspect live trace &amp; scores</span>
+            <span>Watch live progress</span>
           </div>
           <div className="auth-intro-step">
             <span className="auth-step-num">3</span>
-            <span>Approve or iterate</span>
+            <span>Approve or rerun</span>
           </div>
         </div>
       </aside>

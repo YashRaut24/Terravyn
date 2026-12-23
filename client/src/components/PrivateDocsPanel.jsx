@@ -168,8 +168,8 @@ export function PrivateDocsPanel({
               className="sr-only-input"
             />
             <span className="muted-text">
-              Chunks are stored privately under your account and searched alongside web
-              results.
+              Your uploaded files stay private to your account and are searched
+              alongside public web results.
             </span>
           </div>
 
@@ -201,7 +201,7 @@ export function PrivateDocsPanel({
                       <span>
                         <strong>{doc.filename}</strong>{" "}
                         <span className="muted-text">
-                          ({formatBytes(doc.size_bytes)} · {doc.chunk_count} chunks)
+                          ({formatBytes(doc.size_bytes)} · {doc.chunk_count} sections)
                         </span>
                       </span>
                     </label>
@@ -240,7 +240,7 @@ export function PrivateDocsPanel({
               {searchResults && (
                 <div className="private-docs-results">
                   {searchResults.length === 0 ? (
-                    <p className="muted-text">No matching chunks found.</p>
+                    <p className="muted-text">No matching sections found.</p>
                   ) : (
                     searchResults.map((hit) => (
                       <div
@@ -250,7 +250,8 @@ export function PrivateDocsPanel({
                         <div className="private-doc-hit-head">
                           <strong>{hit.filename}</strong>
                           <span className="badge">
-                            chunk #{hit.chunk_index} · score {hit.score.toFixed(2)}
+                            section #{hit.chunk_index} · relevance{" "}
+                            {hit.score.toFixed(2)}
                           </span>
                         </div>
                         <p className="muted-text">{hit.content.slice(0, 220)}</p>

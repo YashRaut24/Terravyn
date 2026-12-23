@@ -7,9 +7,9 @@ test("register -> dashboard -> new analysis (mocked LLM) -> live trace -> approv
 
   await page.goto("/");
   await expect(
-    page.getByText("Compare global markets with evidence-backed research.")
+    page.getByText(/Know which market to launch in next/i)
   ).toBeVisible();
-  await expect(page.getByText("API connected")).toBeVisible();
+  await expect(page.getByText("Online")).toBeVisible();
 
   // Navigate to dedicated /signup page and register.
   await page.getByRole("link", { name: "Get Started Free" }).click();

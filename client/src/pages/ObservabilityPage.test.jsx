@@ -30,9 +30,7 @@ describe("ObservabilityPage", () => {
 
     expect(screen.getByText("Loading usage metrics...")).toBeInTheDocument();
 
-    await waitFor(() =>
-      expect(screen.getByText("Usage & Observability")).toBeInTheDocument()
-    );
+    await waitFor(() => expect(screen.getByText("Usage & Costs")).toBeInTheDocument());
     expect(screen.getByText("8 / 2")).toBeInTheDocument();
     expect(screen.getByText("80%")).toBeInTheDocument();
     expect(screen.getByText("$0.1234")).toBeInTheDocument();
@@ -41,7 +39,7 @@ describe("ObservabilityPage", () => {
     expect(screen.getByText("680 ms")).toBeInTheDocument();
     expect(screen.getByText("19")).toBeInTheDocument();
     expect(screen.getByText("Run Outcomes")).toBeInTheDocument();
-    expect(screen.getByText("Token Mix")).toBeInTheDocument();
+    expect(screen.getByText("Input vs. Output Usage")).toBeInTheDocument();
     expect(screen.getByText(/Completed: 8 \(80%\)/)).toBeInTheDocument();
     expect(screen.getByText(/Failed: 2 \(20%\)/)).toBeInTheDocument();
     expect(screen.getByText(/Prompt: 12,000 \(78%\)/)).toBeInTheDocument();

@@ -11,10 +11,10 @@ export function DocumentsPage() {
     <div className="documents-page">
       <div className="page-header">
         <div>
-          <h1>Private Evidence Library (RAG)</h1>
+          <h1>Your Company Documents</h1>
           <p className="muted-text">
-            Upload internal PDF, CSV, TXT, or Markdown documents and test retrieval
-            chunks before attaching them to any analysis run.
+            Upload private PDF, CSV, TXT, or Markdown files and preview matching
+            sections before attaching them to any research run.
           </p>
         </div>
         <div className="page-header-actions">

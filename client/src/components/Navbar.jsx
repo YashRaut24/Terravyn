@@ -63,9 +63,9 @@ export function Navbar({ totalAnalysesCount = null }) {
   const statusText = !isOnline
     ? "Offline"
     : connection === "connected"
-      ? "API connected"
+      ? "Online"
       : connection === "disconnected"
-        ? "API offline"
+        ? "Service offline"
         : "Connecting...";
 
   async function handleSignOut() {

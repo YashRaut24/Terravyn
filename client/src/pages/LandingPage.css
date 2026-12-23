@@ -5,12 +5,12 @@
 
 .landing-hero {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr);
-  gap: 1.75rem;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.85fr);
+  gap: 2rem;
   align-items: center;
-  padding: 2rem;
+  padding: 2.25rem;
   background: linear-gradient(
-    180deg,
+    135deg,
     var(--color-surface) 0%,
     var(--color-primary-soft) 100%
   );
@@ -25,16 +25,17 @@
 
 .landing-hero-title {
   margin: 0;
-  font-size: 2rem;
-  line-height: 1.2;
+  font-size: 2.2rem;
+  line-height: 1.18;
   letter-spacing: -0.02em;
   color: var(--color-text-strong);
 }
 
 .landing-hero-subtitle {
   margin: 0;
-  font-size: 1rem;
-  line-height: 1.55;
+  font-size: 1.05rem;
+  line-height: 1.6;
+  max-width: 62ch;
 }
 
 .landing-hero-actions {
@@ -44,11 +45,37 @@
   margin-top: var(--space-2);
 }
 
+.landing-hero-note {
+  margin: var(--space-1) 0 0;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.landing-inline-link {
+  color: var(--color-primary-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.landing-inline-link:hover {
+  text-decoration: underline;
+}
+
 .landing-feature-card {
-  padding: 1.25rem;
+  padding: 1.4rem;
   border-radius: var(--radius-lg);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.landing-feature-card-title {
+  margin: 0 0 var(--space-3);
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-subtle);
 }
 
 .landing-features {
@@ -57,16 +84,16 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: 1rem;
 }
 
 .landing-features li {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
-  padding-left: 0.85rem;
+  padding-left: 0.9rem;
   border-left: 3px solid var(--color-primary);
-  font-size: 0.9rem;
+  font-size: 0.92rem;
 }
 
 .landing-features strong {
@@ -77,64 +104,180 @@
   color: var(--color-text-muted);
 }
 
-.landing-preview-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  margin-bottom: var(--space-3);
-}
-
-.landing-preview-title-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.landing-preview-title-row h2 {
-  margin: 0;
-  font-size: 1.15rem;
-}
-
-.landing-preview-footer {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: var(--space-4);
-}
-
-.landing-steps {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-4);
-}
-
-.landing-step-card {
+/* Visual How-It-Works Flowchart */
+.landing-section-head {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  margin-bottom: var(--space-5);
 }
 
-.landing-step-card h3 {
+.landing-section-head h2 {
+  margin: var(--space-1) 0 0;
+  font-size: 1.45rem;
+  color: var(--color-text-strong);
+}
+
+.flow-track {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1.65rem;
+  align-items: stretch;
+}
+
+.flow-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 1.15rem;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+}
+
+.flow-step:not(:last-child)::after {
+  content: "→";
+  position: absolute;
+  top: 50%;
+  right: -1.25rem;
+  transform: translateY(-50%);
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--color-primary);
+  line-height: 1;
+}
+
+.flow-step-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.flow-step-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.2rem 0.55rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.flow-step-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-text);
+  border: 1px solid var(--color-primary-border);
+  flex-shrink: 0;
+}
+
+.flow-step h3 {
   margin: var(--space-1) 0 0;
   font-size: 1rem;
   color: var(--color-text-strong);
 }
 
-.landing-step-num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.6rem;
-  height: 1.6rem;
-  border-radius: var(--radius-pill);
-  background: var(--color-primary);
-  color: #ffffff;
-  font-size: 0.78rem;
-  font-weight: 700;
+.flow-step p {
+  margin: 0;
+  font-size: 0.87rem;
+  color: var(--color-text-muted);
+  line-height: 1.5;
 }
 
+.flow-step-tag {
+  margin-top: auto;
+  padding-top: var(--space-2);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--color-primary-text);
+}
+
+/* Simple 3-column Research Pillar Diagram */
+.pillars-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.pillar-card {
+  padding: 1rem;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+}
+
+.pillar-card h3 {
+  margin: 0;
+  font-size: 0.98rem;
+  color: var(--color-text-strong);
+}
+
+.pillar-card p {
+  margin: var(--space-1) 0 0;
+  font-size: 0.86rem;
+  color: var(--color-text-muted);
+}
+
+.flow-outcome-bar {
+  margin-top: var(--space-4);
+  padding: 0.9rem 1.1rem;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-soft);
+  border: 1px solid var(--color-primary-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--color-text-strong);
+}
+
+.flow-outcome-arrow {
+  color: var(--color-primary-text);
+  font-weight: 800;
+}
+
+/* Who uses Terravyn */
+.audience-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.audience-card {
+  padding: 1.15rem;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+}
+
+.audience-card h3 {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--color-text-strong);
+}
+
+.audience-card p {
+  margin: var(--space-1) 0 0;
+  font-size: 0.88rem;
+  color: var(--color-text-muted);
+}
+
+/* Bottom CTA Band */
 .landing-cta-band {
   display: flex;
   justify-content: space-between;
@@ -147,8 +290,28 @@
 
 .landing-cta-band h2 {
   margin: 0;
-  font-size: 1.25rem;
+  font-size: 1.3rem;
   color: var(--color-text-strong);
+}
+
+@media (max-width: 1120px) {
+  .flow-track {
+    grid-template-columns: 1fr;
+    gap: 1.75rem;
+  }
+
+  .flow-step:not(:last-child)::after {
+    content: "↓";
+    top: auto;
+    right: auto;
+    bottom: -1.45rem;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .pillars-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 1024px) {
@@ -158,7 +321,11 @@
   }
 
   .landing-hero-title {
-    font-size: 1.65rem;
+    font-size: 1.75rem;
+  }
+
+  .audience-grid {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -168,7 +335,7 @@
   }
 
   .landing-hero-title {
-    font-size: 1.45rem;
+    font-size: 1.5rem;
   }
 
   .landing-hero-actions .btn-primary,
@@ -176,8 +343,14 @@
     flex: 1 1 100%;
   }
 
-  .landing-steps {
+  .pillars-grid {
     grid-template-columns: 1fr;
+  }
+
+  .flow-outcome-bar {
+    flex-direction: column;
+    text-align: center;
+    gap: var(--space-1);
   }
 
   .landing-cta-band {

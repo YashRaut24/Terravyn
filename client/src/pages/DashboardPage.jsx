@@ -74,8 +74,10 @@ export function DashboardPage({
           <span>Research up to 5 regions with live web search and scoring.</span>
         </Link>
         <Link to="/documents" className="quick-action-card">
-          <strong>Private Evidence</strong>
-          <span>Upload internal PDFs, CSVs, or memos for grounded RAG.</span>
+          <strong>Your Documents</strong>
+          <span>
+            Upload sales sheets, pricing PDFs, or notes to use in your reports.
+          </span>
         </Link>
         <Link to="/compare" className="quick-action-card">
           <strong>Compare Runs</strong>

@@ -72,10 +72,10 @@ export function ObservabilityPage() {
     <section className="card" aria-label="Usage and observability">
       <div className="section-header observability-header">
         <div>
-          <h2>Usage &amp; Observability</h2>
+          <h2>Usage &amp; Costs</h2>
           <p className="muted-text">
-            Aggregated LLM token usage, estimated spend, cache efficiency, and run
-            latency for your account.
+            Track your completed runs, AI usage, estimated spend, speed, and report
+            quality feedback.
           </p>
         </div>
         <button
@@ -137,7 +137,7 @@ export function ObservabilityPage() {
               </span>
             </div>
             <div className="metric-box">
-              <span className="metric-label">Total LLM Calls</span>
+              <span className="metric-label">AI Requests</span>
               <strong className="metric-value">
                 {formatNumber(summary.total_llm_calls)}
               </strong>
@@ -160,13 +160,13 @@ export function ObservabilityPage() {
               </strong>
             </div>
             <div className="metric-box">
-              <span className="metric-label">Avg LLM Latency</span>
+              <span className="metric-label">Average Response Time</span>
               <strong className="metric-value">
                 {formatDuration(summary.avg_llm_latency_ms)}
               </strong>
             </div>
             <div className="metric-box">
-              <span className="metric-label">Search Cache Hits</span>
+              <span className="metric-label">Saved Search Reuses</span>
               <strong className="metric-value">
                 {formatNumber(summary.total_search_cache_hits)}
               </strong>
@@ -225,7 +225,7 @@ export function ObservabilityPage() {
 
               <div className="breakdown-card">
                 <div className="breakdown-head">
-                  <h3>Token Mix</h3>
+                  <h3>Input vs. Output Usage</h3>
                   <span className="muted-text">{formatNumber(totalTokens)} tokens</span>
                 </div>
                 <div
@@ -309,8 +309,8 @@ export function ObservabilityPage() {
 
           {summary.total_analyses === 0 && (
             <p className="empty-state">
-              No completed runs yet. Launch a market-entry analysis to populate token,
-              cost, and latency telemetry.
+              No completed runs yet. Launch a market-entry analysis to see your usage,
+              estimated costs, and speed metrics.
             </p>
           )}
         </>

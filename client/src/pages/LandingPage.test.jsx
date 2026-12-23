@@ -1,5 +1,4 @@
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import * as api from "../api/client";
@@ -8,8 +7,7 @@ import { RouterProvider } from "../router/Router";
 import { LandingPage } from "./LandingPage";
 
 describe("LandingPage", () => {
-  it("renders product pitch, navigation CTAs, and interactive sample output tabs", async () => {
-    const user = userEvent.setup();
+  it("renders plain-language overview, 5-step workflow flowchart, scoring pillars, and auth CTAs", () => {
     vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
     vi.spyOn(api, "getCurrentUser").mockRejectedValue({ response: { status: 401 } });
 
@@ -22,9 +20,8 @@ describe("LandingPage", () => {
     );
 
     expect(
-      screen.getByText("Compare global markets with evidence-backed research.")
+      screen.getByText(/Know which market to launch in next/i)
     ).toBeInTheDocument();
-    expect(screen.getByText("Illustrative demo")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Get Started Free" })).toHaveAttribute(
       "href",
       "/signup"
@@ -33,18 +30,15 @@ describe("LandingPage", () => {
       "href",
       "/login"
     );
-    expect(screen.getByRole("link", { name: "Try Read-Only Demo" })).toHaveAttribute(
-      "href",
-      "/demo"
-    );
-    expect(screen.getByText("Western Europe")).toBeInTheDocument();
-    expect(screen.getByText("84.2 / 100")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "Grounded Report" }));
-    expect(screen.getByText("Executive Summary")).toBeInTheDocument();
-    expect(screen.getByText(/f-eu-demand-01/i)).toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "Live Trace" }));
-    expect(screen.getByText(/<untrusted_evidence> fence/i)).toBeInTheDocument();
+    expect(
+      screen.getByText("How to use Terravyn in 5 simple steps")
+    ).toBeInTheDocument();
+    expect(screen.getByText("Enter your product")).toBeInTheDocument();
+    expect(screen.getByText("Add your own files")).toBeInTheDocument();
+    expect(screen.getByText("Watch the research live")).toBeInTheDocument();
+    expect(screen.getByText("Compare & test prices")).toBeInTheDocument();
+    expect(screen.getByText("Review, share & decide")).toBeInTheDocument();
+    expect(screen.getByText("Customer Demand")).toBeInTheDocument();
+    expect(screen.getByText("Who Terravyn is made for")).toBeInTheDocument();
   });
 });
