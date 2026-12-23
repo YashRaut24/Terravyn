@@ -400,4 +400,11 @@
     flex-direction: column;
     gap: 0.35rem;
   }
+
+  .share-url-box,
+  .share-list-item,
+  .report-feedback {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }

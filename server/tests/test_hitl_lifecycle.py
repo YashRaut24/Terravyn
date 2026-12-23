@@ -12,7 +12,7 @@ from server.db import (
 )
 from server.main import app
 from server.prompts import build_planner_prompt, build_research_prompt
-from server.queue import enqueue_analysis_job
+from server.job_queue import enqueue_analysis_job
 from server.routes import AnalysisEventBroker, execute_analysis
 from server.schemas import Analysis, TraceEvent
 from server.tests.test_analysis_routes import FakeDatabase, create_test_auth

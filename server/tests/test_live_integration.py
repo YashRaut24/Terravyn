@@ -19,7 +19,7 @@ from server.db import (
     save_trace_event,
 )
 from server.fetch_tools import FetchPageInput, fetch_page
-from server.queue import (
+from server.job_queue import (
     claim_next_analysis_job,
     complete_job,
     enqueue_analysis_job,

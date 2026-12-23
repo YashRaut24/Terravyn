@@ -19,7 +19,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .api.router import legacy_api_router, v1_router
 from .observability import capture_exception, init_sentry
-from .queue import AnalysisQueueWorker, get_worker_mode
+from .job_queue import AnalysisQueueWorker, get_worker_mode
 from .rate_limit import MongoSlidingWindowRateLimiter, get_client_ip
 from .repositories.analyses import purge_expired_analyses, recover_stale_analyses
 from .repositories.mongo import (

@@ -22,7 +22,7 @@ from server.api.dependencies import (
     load_owned_analysis,
 )
 from server.auth import get_current_user
-from server.queue import enqueue_analysis_job, get_worker_mode
+from server.job_queue import enqueue_analysis_job, get_worker_mode
 from server.rate_limit import (
     enforce_create_rate_limit,
     enforce_what_if_rate_limit,

@@ -8,7 +8,7 @@ from pymongo.database import Database
 from server.agent import AnalysisCancelledError, run_analysis
 from server.documents import private_docs_context
 from server.notifications import notify_analysis_event
-from server.queue import (
+from server.job_queue import (
     claim_specific_analysis_job,
     make_worker_id,
     process_claimed_job,

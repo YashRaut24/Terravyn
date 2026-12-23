@@ -96,7 +96,12 @@
     align-items: flex-start;
   }
 
+  .history-card-actions {
+    width: 100%;
+  }
+
   .history-search {
     width: 100%;
+    min-width: 0;
   }
 }

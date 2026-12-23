@@ -20,7 +20,7 @@ from server.db import (
 )
 from server.db import load_analysis as real_load_analysis
 from server.main import app
-from server.queue import (
+from server.job_queue import (
     AnalysisQueueWorker,
     claim_next_analysis_job,
     enqueue_analysis_job,

@@ -11,7 +11,7 @@ from server.db import (
     recover_stale_analyses,
 )
 from server.observability import init_sentry
-from server.queue import AnalysisQueueWorker
+from server.job_queue import AnalysisQueueWorker
 from server.routes import AnalysisEventBroker, execute_analysis
 
 logger = logging.getLogger(__name__)
