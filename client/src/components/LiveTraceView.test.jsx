@@ -38,7 +38,7 @@ describe("LiveTraceView", () => {
     const source = MockEventSource.instances[0];
     expect(source.url).toBe("/api/analyses/analysis-1/stream?after_seq=1");
     expect(source.options).toEqual({ withCredentials: true });
-    expect(screen.getByText("Live streaming")).toBeInTheDocument();
+    expect(screen.getByText("Updating live")).toBeInTheDocument();
 
     act(() => {
       source.emit("action", {
@@ -64,7 +64,7 @@ describe("LiveTraceView", () => {
     expect(screen.getByText("Searching NA demand")).toBeInTheDocument();
     expect(screen.getByText("Completed Western Europe research")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "action (1)" }));
+    await user.click(screen.getByRole("button", { name: "Search (1)" }));
     expect(screen.getByText("Searching NA demand")).toBeInTheDocument();
     expect(
       screen.queryByText("Completed Western Europe research")
@@ -72,7 +72,7 @@ describe("LiveTraceView", () => {
 
     await user.selectOptions(screen.getByLabelText(/Region:/), "Western Europe");
     expect(
-      screen.getByText("No trace events match the current filter.")
+      screen.getByText("No updates match the current filter.")
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Clear Filters" }));
     expect(screen.getByText("Completed Western Europe research")).toBeInTheDocument();
@@ -108,9 +108,9 @@ describe("LiveTraceView", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "[UPSTREAM_TIMEOUT] Search provider timed out."
     );
-    expect(screen.getByText("Stream error")).toBeInTheDocument();
+    expect(screen.getByText("Connection issue")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Sync Trace" }));
+    await user.click(screen.getByRole("button", { name: "Refresh Progress" }));
     expect(getAnalysisSpy).toHaveBeenCalledTimes(2);
     expect(onAnalysisUpdate).toHaveBeenCalledWith(latest);
   });
@@ -123,7 +123,7 @@ describe("LiveTraceView", () => {
       />
     );
     expect(MockEventSource.instances).toHaveLength(0);
-    expect(screen.getByText("Trace complete")).toBeInTheDocument();
+    expect(screen.getByText("Finished")).toBeInTheDocument();
   });
 
   it("connects with after_seq matching last known trace event and resets across analysis switches", () => {
@@ -229,5 +229,45 @@ describe("LiveTraceView", () => {
       expect(getSpy).toHaveBeenCalledWith("run-mid");
       expect(onAnalysisUpdate).toHaveBeenCalledWith(fullPartial);
     });
+  });
+
+  it("translates technical PyMongo errors into plain-English messages with collapsed raw JSON", async () => {
+    const user = userEvent.setup();
+    const failed = makeAnalysis({
+      status: "failed",
+      trace: [
+        {
+          id: "t-err",
+          seq: 12,
+          kind: "decision",
+          stage: "stop_rule",
+          region: "North America",
+          topic: "demand",
+          summary: "Stopped North America: repeated tool failure.",
+          details: {
+            reason: "repeated tool failure",
+            region_status: "failed",
+            open_gaps: [
+              "Tool web_search failed: Database objects do not implement truth value testing or bool(). Please compare with None instead: database is not None",
+            ],
+          },
+          timestamp: "2026-12-23T15:32:40Z",
+        },
+      ],
+    });
+
+    render(<LiveTraceView analysis={failed} onAnalysisUpdate={vi.fn()} />);
+
+    expect(
+      screen.getByText("Stopped North America: repeated search issues.")
+    ).toBeInTheDocument();
+    expect(screen.getByText("Paused early")).toBeInTheDocument();
+    expect(screen.getByText("Customer Demand")).toBeInTheDocument();
+
+    await user.click(screen.getByText("See details"));
+    expect(
+      screen.getByText(/A temporary technical issue interrupted this search/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText("Technical details (for developers)")).toBeInTheDocument();
   });
 });

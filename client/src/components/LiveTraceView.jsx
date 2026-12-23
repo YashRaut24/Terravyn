@@ -5,6 +5,197 @@ import { getErrorMessage } from "../utils/errors";
 import "./LiveTraceView.css";
 
 const TRACE_KINDS = ["plan", "action", "observation", "decision"];
+
+const KIND_LABELS = {
+  plan: "Plan",
+  action: "Search",
+  observation: "Result",
+  decision: "Update",
+};
+
+const STAGE_LABELS = {
+  research_plan: "Planning research",
+  tool_call: "Searching sources",
+  tool_result: "Reading results",
+  region_started: "Started region",
+  region_completed: "Finished region",
+  region_scored: "Score calculated",
+  stop_rule: "Paused early",
+  retry: "Retrying search",
+  report_completed: "Report ready",
+  analysis_completed: "Analysis finished",
+};
+
+const TOPIC_LABELS = {
+  demand: "Customer Demand",
+  competitors: "Competition",
+  regulations: "Rules & Requirements",
+  distribution: "Ways to Sell",
+};
+
+const TOOL_LABELS = {
+  web_search: "Web search",
+  fetch_page: "Web page reader",
+  search_private_documents: "Your uploaded documents",
+  get_region_market_data: "Built-in sample dataset",
+};
+
+const TECHNICAL_ERROR_RE =
+  /(Database objects do not implement|NotImplementedError|Traceback|KeyError|TypeError|ValueError|AttributeError|pymongo|mongodb)/i;
+
+function friendlyErrorText(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return "";
+  if (TECHNICAL_ERROR_RE.test(text)) {
+    return "A temporary technical issue interrupted this search. Please try again.";
+  }
+  if (/SEARCH_API_KEY/i.test(text)) {
+    return "Web search is not set up right now. Add your search key to enable live results.";
+  }
+  if (/timeout|timed out/i.test(text)) {
+    return "The search took too long to respond. Please try again.";
+  }
+  return text.replace(/^Tool \w+ failed:\s*/i, "");
+}
+
+function friendlySummary(item) {
+  const raw = String(item?.summary || "").trim();
+  if (!raw) return "Progress update recorded.";
+  if (TECHNICAL_ERROR_RE.test(raw)) {
+    return "A temporary technical issue interrupted this step. Please try again.";
+  }
+  return raw
+    .replace(/^Calling web_search\.?$/i, "Searching the web for fresh sources...")
+    .replace(/^Calling fetch_page\.?$/i, "Reading details from a web page...")
+    .replace(
+      /^Calling search_private_documents\.?$/i,
+      "Checking your uploaded documents..."
+    )
+    .replace(
+      /^Calling get_region_market_data\.?$/i,
+      "Checking built-in sample market data..."
+    )
+    .replace(/repeated tool failure/gi, "repeated search issues")
+    .replace(/web_search/g, "web search")
+    .replace(/fetch_page/g, "web page reader")
+    .replace(/search_private_documents/g, "your documents");
+}
+
+function friendlyLabel(map, key) {
+  if (!key) return "";
+  return map[key] || String(key).replaceAll("_", " ");
+}
+
+function friendlyReason(reason) {
+  const text = String(reason || "").trim();
+  if (!text) return "";
+  if (/repeated tool failure/i.test(text)) {
+    return "Stopped after repeated search issues so you do not have to wait unnecessarily.";
+  }
+  return friendlyErrorText(text);
+}
+
+function renderFriendlyDetails(details) {
+  if (!details || typeof details !== "object") return null;
+
+  const toolName = details.tool || details.result?.tool;
+  const query = details.query || details.arguments?.query;
+  const rawError = details.error || details.result?.error;
+  const score =
+    typeof details.overall_score === "number"
+      ? `${details.overall_score.toFixed(2)} / 100`
+      : null;
+  const reason = details.reason ? friendlyReason(details.reason) : null;
+  const openGaps = Array.isArray(details.open_gaps)
+    ? details.open_gaps.map((g) => friendlyErrorText(g)).filter(Boolean)
+    : [];
+  const resultsList = Array.isArray(details.result?.results)
+    ? details.result.results
+    : Array.isArray(details.results)
+      ? details.results
+      : null;
+  const statusText = details.region_status || details.status;
+
+  const hasStructured = Boolean(
+    toolName ||
+    query ||
+    rawError ||
+    score ||
+    reason ||
+    openGaps.length > 0 ||
+    resultsList
+  );
+
+  return (
+    <div className="trace-friendly-details">
+      {!hasStructured && (
+        <span className="trace-detail-value">
+          Progress details were saved for this step.
+        </span>
+      )}
+      {toolName && (
+        <div className="trace-detail-row">
+          <span className="trace-detail-label">Source:</span>
+          <span className="trace-detail-value">
+            {friendlyLabel(TOOL_LABELS, toolName)}
+          </span>
+        </div>
+      )}
+      {query && (
+        <div className="trace-detail-row">
+          <span className="trace-detail-label">Searched for:</span>
+          <span className="trace-detail-value">&ldquo;{query}&rdquo;</span>
+        </div>
+      )}
+      {resultsList && (
+        <div className="trace-detail-row">
+          <span className="trace-detail-label">Found:</span>
+          <span className="trace-detail-value">
+            {resultsList.length} {resultsList.length === 1 ? "source" : "sources"}
+          </span>
+        </div>
+      )}
+      {score && (
+        <div className="trace-detail-row">
+          <span className="trace-detail-label">Score:</span>
+          <span className="trace-detail-value">{score}</span>
+        </div>
+      )}
+      {statusText && (
+        <div className="trace-detail-row">
+          <span className="trace-detail-label">Status:</span>
+          <span className="trace-detail-value">{String(statusText)}</span>
+        </div>
+      )}
+      {reason && (
+        <div className="trace-detail-row">
+          <span className="trace-detail-label">Why:</span>
+          <span className="trace-detail-value">{reason}</span>
+        </div>
+      )}
+      {rawError && (
+        <p className="trace-detail-error" role="status">
+          {friendlyErrorText(rawError)}
+        </p>
+      )}
+      {openGaps.length > 0 && (
+        <div>
+          <span className="trace-detail-label">Still missing / needs attention:</span>
+          <ul className="trace-detail-gaps">
+            {openGaps.map((gap, idx) => (
+              <li key={idx}>{gap}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <details className="trace-raw-details">
+        <summary>Technical details (for developers)</summary>
+        <pre>{JSON.stringify(details, null, 2)}</pre>
+      </details>
+    </div>
+  );
+}
+
 const TOPIC_WEIGHTS = {
   demand: 0.35,
   competitors: 0.25,
@@ -351,21 +542,21 @@ export function LiveTraceView({ analysis, onAnalysisUpdate, onTraceEvent }) {
 
   const streamBadgeLabel =
     streamState === "streaming"
-      ? "Live streaming"
+      ? "Updating live"
       : streamState === "reconnecting"
         ? "Reconnecting..."
         : streamState === "error"
-          ? "Stream error"
-          : "Trace complete";
+          ? "Connection issue"
+          : "Finished";
 
   return (
-    <section className="card trace-panel" aria-label="Live research trace">
+    <section className="card trace-panel" aria-label="Research progress">
       <div className="trace-header">
         <div>
-          <h2>Live Research Trace — {analysis.product}</h2>
+          <h2>Research Progress — {analysis.product}</h2>
           <p className="muted-text">
-            Status: <strong>{analysis.status}</strong> · {events.length}{" "}
-            {events.length === 1 ? "event" : "events"}
+            Status: <strong>{analysis.status.replaceAll("_", " ")}</strong> ·{" "}
+            {events.length} {events.length === 1 ? "step" : "steps"}
           </p>
         </div>
         <div className="trace-header-actions">
@@ -379,7 +570,7 @@ export function LiveTraceView({ analysis, onAnalysisUpdate, onTraceEvent }) {
               onClick={() => void handleManualRefresh()}
               disabled={refreshing}
             >
-              {refreshing ? "Syncing..." : "Sync Trace"}
+              {refreshing ? "Refreshing..." : "Refresh Progress"}
             </button>
           )}
         </div>
@@ -392,7 +583,7 @@ export function LiveTraceView({ analysis, onAnalysisUpdate, onTraceEvent }) {
       )}
 
       <div className="trace-controls">
-        <div className="chip-row" role="group" aria-label="Filter by trace kind">
+        <div className="chip-row" role="group" aria-label="Filter by step type">
           <button
             type="button"
             className={`chip ${kindFilter === "all" ? "chip--selected" : ""}`}
@@ -407,7 +598,7 @@ export function LiveTraceView({ analysis, onAnalysisUpdate, onTraceEvent }) {
               className={`chip ${kindFilter === kind ? "chip--selected" : ""}`}
               onClick={() => setKindFilter(kind)}
             >
-              {kind} ({countsByKind[kind]})
+              {KIND_LABELS[kind]} ({countsByKind[kind]})
             </button>
           ))}
         </div>
@@ -434,17 +625,15 @@ export function LiveTraceView({ analysis, onAnalysisUpdate, onTraceEvent }) {
         isActiveRun && events.length === 0 ? (
           <div className="state-banner state-banner--loading" role="status">
             <span className="spinner" aria-hidden="true" />
-            <span>
-              Waiting for live plan, action, observation, and decision events...
-            </span>
+            <span>Starting research — progress updates will appear here live...</span>
           </div>
         ) : events.length === 0 ? (
           <p className="empty-state">
-            No trace events were recorded for this analysis.
+            No progress updates were recorded for this analysis.
           </p>
         ) : (
           <div className="empty-state-row">
-            <p className="empty-state">No trace events match the current filter.</p>
+            <p className="empty-state">No updates match the current filter.</p>
             <button
               type="button"
               className="btn-secondary btn-sm"
@@ -465,21 +654,27 @@ export function LiveTraceView({ analysis, onAnalysisUpdate, onTraceEvent }) {
                 <div className="trace-item-badges">
                   <span className="trace-seq">#{item.seq}</span>
                   <span className={`trace-kind trace-kind--${item.kind}`}>
-                    {item.kind}
+                    {friendlyLabel(KIND_LABELS, item.kind)}
                   </span>
-                  <span className="trace-stage">{item.stage}</span>
+                  <span className="trace-stage">
+                    {friendlyLabel(STAGE_LABELS, item.stage)}
+                  </span>
                   {item.region && <span className="trace-meta-tag">{item.region}</span>}
-                  {item.topic && <span className="trace-meta-tag">{item.topic}</span>}
+                  {item.topic && (
+                    <span className="trace-meta-tag">
+                      {friendlyLabel(TOPIC_LABELS, item.topic)}
+                    </span>
+                  )}
                 </div>
                 <time className="trace-time" dateTime={item.timestamp}>
                   {formatTime(item.timestamp)}
                 </time>
               </div>
-              <p className="trace-summary">{item.summary}</p>
+              <p className="trace-summary">{friendlySummary(item)}</p>
               {hasDetails(item.details) && (
                 <details className="trace-details">
-                  <summary>Details</summary>
-                  <pre>{JSON.stringify(item.details, null, 2)}</pre>
+                  <summary>See details</summary>
+                  {renderFriendlyDetails(item.details)}
                 </details>
               )}
             </li>

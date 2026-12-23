@@ -32,7 +32,7 @@ test("register -> dashboard -> new analysis (mocked LLM) -> live trace -> approv
   // Verify live SSE trace streaming updates on /analyses/:id.
   await expect(page).toHaveURL(/\/analyses\//);
   await expect(
-    page.getByText("Live Research Trace — E2E Smart Bottle")
+    page.getByText("Research Progress — E2E Smart Bottle")
   ).toBeVisible();
   await expect(
     page.getByText(/Planned research for E2E Smart Bottle/)
