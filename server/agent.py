@@ -244,31 +244,11 @@ def _run_analysis_impl(
             details={"regions": [item.region for item in plan.regions]},
         )
     else:
-        plan_response = tracked_chat_completion(
-            client,
-            stage="planning",
-            model=model,
-            max_completion_tokens=1024,
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": build_planner_prompt(analysis)},
-            ],
-            response_format={"type": "json_object"},
-            reasoning_effort="low",
-            temperature=0,
-        )
-        plan_content = plan_response.choices[0].message.content
-        if not plan_content:
-            raise ValueError("The planner returned an empty response")
-
-        plan = ResearchPlan.model_validate_json(plan_content)
-        planned_regions = [item.region for item in plan.regions]
-
-        if (
-            len(analysis.regions) != len(set(analysis.regions))
-            or len(planned_regions) != len(set(planned_regions))
-            or set(planned_regions) != set(analysis.regions)
-        ):
+        canonical_by_key = {
+            " ".join(region.split()).casefold(): region
+            for region in analysis.regions
+        }
+        if len(canonical_by_key) != len(analysis.regions):
             raise ValueError("The planner must return each requested region exactly once")
 
         required_topics = {
@@ -278,10 +258,79 @@ def _run_analysis_impl(
             "distribution",
         }
 
-        for region_plan in plan.regions:
-            planned_topics = {question.topic for question in region_plan.questions}
-            if not required_topics.issubset(planned_topics):
-                raise ValueError(f"The plan for {region_plan.region!r} is missing research topics")
+        planner_messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": build_planner_prompt(analysis)},
+        ]
+        plan = None
+        planned_regions: list[str] = []
+        last_plan_error: Exception | None = None
+
+        for plan_attempt in range(2):
+            plan_response = tracked_chat_completion(
+                client,
+                stage="planning",
+                model=model,
+                max_completion_tokens=1024,
+                messages=planner_messages,
+                response_format={"type": "json_object"},
+                reasoning_effort="low",
+                temperature=0,
+            )
+            plan_content = plan_response.choices[0].message.content
+            if not plan_content:
+                last_plan_error = ValueError("The planner returned an empty response")
+            else:
+                try:
+                    candidate = ResearchPlan.model_validate_json(plan_content)
+                    for item in candidate.regions:
+                        norm_key = " ".join(item.region.split()).casefold()
+                        if norm_key in canonical_by_key:
+                            item.region = canonical_by_key[norm_key]
+                    planned_regions = [item.region for item in candidate.regions]
+
+                    if (
+                        len(planned_regions) != len(set(planned_regions))
+                        or set(planned_regions) != set(analysis.regions)
+                    ):
+                        last_plan_error = ValueError(
+                            "The planner must return each requested region exactly once"
+                        )
+                    else:
+                        for region_plan in candidate.regions:
+                            planned_topics = {
+                                question.topic for question in region_plan.questions
+                            }
+                            if not required_topics.issubset(planned_topics):
+                                raise ValueError(
+                                    f"The plan for {region_plan.region!r} is missing research topics"
+                                )
+
+                        plan = candidate
+                        break
+                except ValueError as exc:
+                    if "is missing research topics" in str(exc):
+                        raise
+                    last_plan_error = exc
+                except Exception as exc:
+                    last_plan_error = exc
+
+            if plan_attempt == 0:
+                planner_messages.append({"role": "assistant", "content": plan_content or ""})
+                planner_messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Invalid plan: {last_plan_error}. "
+                            f"Return valid JSON containing these exact regions once each: "
+                            f"{analysis.regions}. Every region must include questions for "
+                            f"demand, competitors, regulations, and distribution."
+                        ),
+                    }
+                )
+
+        if plan is None:
+            raise last_plan_error or ValueError("The planner failed to produce a valid plan")
 
         analysis.plan = plan
         record_trace(

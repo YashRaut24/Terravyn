@@ -431,7 +431,14 @@ class MultiRegionComparisonTests(unittest.TestCase):
         self.assertIn("| 1 | Western Europe | completed | 82.50 |", result.report.markdown)
         self.assertIn("| 2 | North America | completed | 64.75 |", result.report.markdown)
 
-    @patch.dict(os.environ, {"GROQ_API_KEY": "test-key", "GROQ_MODEL": "test-model"})
+    @patch.dict(
+        os.environ,
+        {
+            "GROQ_API_KEY": "test-key",
+            "GROQ_MODEL": "test-model",
+            "MAX_CONCURRENT_REGIONS": "3",
+        },
+    )
     @patch("server.agent.write_plan")
     @patch("server.agent.create_default_router")
     @patch("server.agent.Groq")

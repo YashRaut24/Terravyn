@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -14,8 +15,10 @@ from server.telemetry import TelemetryTracker, extract_usage, get_current_tracke
 logger = logging.getLogger(__name__)
 
 DEFAULT_LLM_TIMEOUT_SECONDS = 60.0
-DEFAULT_LLM_MAX_RETRIES = 2
-DEFAULT_LLM_RETRY_BASE_SECONDS = 0.5
+DEFAULT_LLM_MAX_RETRIES = 4
+DEFAULT_LLM_RETRY_BASE_SECONDS = 2.0
+DEFAULT_LLM_MAX_RETRY_AFTER_SECONDS = 60.0
+_RETRY_IN_RE = re.compile(r"try again in\s+(\d+(?:\.\d+)?)\s*(ms|s)", re.IGNORECASE)
 DEFAULT_ANALYSIS_MAX_DURATION_SECONDS = 300.0
 DEFAULT_ANALYSIS_MAX_TOKENS = 150_000
 DEFAULT_ANALYSIS_MAX_COST_USD = 1.0
@@ -73,6 +76,48 @@ def get_llm_retry_base_seconds() -> float:
         DEFAULT_LLM_RETRY_BASE_SECONDS,
         allow_zero=True,
     )
+
+
+def get_llm_max_retry_after_seconds() -> float:
+    """Return max seconds to honor from Retry-After / provider wait hints."""
+    return _parse_float_env(
+        "LLM_MAX_RETRY_AFTER_SECONDS",
+        DEFAULT_LLM_MAX_RETRY_AFTER_SECONDS,
+        allow_zero=True,
+    )
+
+
+def _extract_retry_delay_seconds(exc: BaseException, fallback_delay: float) -> float:
+    """Honor HTTP Retry-After or Groq 'try again in Xs' hints when present."""
+    cap = get_llm_max_retry_after_seconds()
+    hint: float | None = None
+
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None) if response is not None else None
+    if headers is not None:
+        raw_header = headers.get("retry-after") or headers.get("Retry-After")
+        if raw_header:
+            try:
+                parsed = float(str(raw_header).strip())
+                if parsed > 0:
+                    hint = parsed + 0.25
+            except ValueError:
+                pass
+
+    if hint is None:
+        match = _RETRY_IN_RE.search(str(exc))
+        if match:
+            amount = float(match.group(1))
+            unit = match.group(2).lower()
+            seconds = amount / 1000.0 if unit == "ms" else amount
+            if seconds > 0:
+                hint = seconds + 0.25
+
+    if hint is None:
+        return fallback_delay
+    if cap > 0:
+        return min(max(hint, fallback_delay), cap)
+    return max(hint, fallback_delay)
 
 
 def get_fallback_model(primary_model: str | None) -> str | None:
@@ -280,7 +325,8 @@ def call_chat_completion(
                 last_exc = exc
                 status_code = _extract_status_code(exc)
                 if attempt < resolved_retries:
-                    delay = resolved_base * (2**attempt)
+                    default_delay = resolved_base * (2**attempt)
+                    delay = _extract_retry_delay_seconds(exc, default_delay)
                     logger.warning(
                         "LLM call failed (model=%s, stage=%s, status=%s, attempt=%d/%d); retrying in %.2fs",
                         active_model,

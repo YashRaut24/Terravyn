@@ -15,15 +15,30 @@ const KIND_LABELS = {
 
 const STAGE_LABELS = {
   research_plan: "Planning research",
+  question_started: "Checking question",
+  question_completed: "Question answered",
   tool_call: "Searching sources",
   tool_result: "Reading results",
+  tool_error: "Search issue",
+  finding_recorded: "Evidence saved",
+  weak_observation: "Limited info found",
+  retry_requested: "Trying again",
   region_started: "Started region",
+  region_resumed: "Resumed region",
   region_completed: "Finished region",
   region_scored: "Score calculated",
+  comparison_completed: "Regions compared",
+  analysis_resumed: "Resumed research",
   stop_rule: "Paused early",
   retry: "Retrying search",
   report_completed: "Report ready",
   analysis_completed: "Analysis finished",
+  user_approved: "Approved by user",
+  user_rejected: "Rejected by user",
+  user_cancelled: "Cancelled by user",
+  user_rerun_requested: "Re-run requested",
+  what_if_research: "Price test",
+  what_if_applied: "Price update saved",
 };
 
 const TOPIC_LABELS = {
@@ -95,6 +110,55 @@ function friendlyReason(reason) {
   return friendlyErrorText(text);
 }
 
+function safeHttpUrl(url) {
+  try {
+    const parsed = new URL(String(url || ""));
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+  } catch {
+    // Ignore invalid URLs.
+  }
+  return null;
+}
+
+function humanizeKey(key) {
+  const custom = {
+    question_count: "Questions to check",
+    tool_calls: "Searches made",
+    finding_count: "Facts found",
+    cited_finding_ids: "Sources cited",
+    open_gap_count: "Open questions",
+    max_results: "Max results",
+    cache_hit: "Reused saved result",
+    retry_count: "Retry attempts",
+    duration_ms: "Time taken",
+    region_count: "Regions checked",
+    regions: "Regions",
+    feedback: "Your feedback",
+    approved_region: "Chosen region",
+    note: "Note",
+    rejection_reason: "Reason",
+    price_band: "Price range",
+  };
+  if (custom[key]) return custom[key];
+  return String(key)
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function formatSimpleValue(key, value) {
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (key === "duration_ms" && typeof value === "number") {
+    return value >= 1000 ? `${(value / 1000).toFixed(1)} s` : `${Math.round(value)} ms`;
+  }
+  if (key === "cited_finding_ids" && Array.isArray(value)) {
+    return `${value.length} ${value.length === 1 ? "source" : "sources"}`;
+  }
+  if (typeof value === "number") return value.toLocaleString();
+  return friendlyErrorText(String(value));
+}
+
 function renderFriendlyDetails(details) {
   if (!details || typeof details !== "object") return null;
 
@@ -102,9 +166,7 @@ function renderFriendlyDetails(details) {
   const query = details.query || details.arguments?.query;
   const rawError = details.error || details.result?.error;
   const score =
-    typeof details.overall_score === "number"
-      ? `${details.overall_score.toFixed(2)} / 100`
-      : null;
+    typeof details.overall_score === "number" ? details.overall_score : null;
   const reason = details.reason ? friendlyReason(details.reason) : null;
   const openGaps = Array.isArray(details.open_gaps)
     ? details.open_gaps.map((g) => friendlyErrorText(g)).filter(Boolean)
@@ -114,70 +176,241 @@ function renderFriendlyDetails(details) {
     : Array.isArray(details.results)
       ? details.results
       : null;
+  const topicScores =
+    details.topic_scores && typeof details.topic_scores === "object"
+      ? Object.entries(details.topic_scores).filter(([, v]) => typeof v === "number")
+      : [];
   const statusText = details.region_status || details.status;
 
-  const hasStructured = Boolean(
-    toolName ||
-    query ||
-    rawError ||
-    score ||
-    reason ||
-    openGaps.length > 0 ||
-    resultsList
-  );
+  const hasQuestionProgress =
+    typeof details.question_index === "number" &&
+    typeof details.total_questions === "number" &&
+    details.total_questions > 0;
+  const currentQ = hasQuestionProgress ? details.question_index + 1 : 0;
+  const totalQ = hasQuestionProgress ? details.total_questions : 0;
+  const qPct = hasQuestionProgress
+    ? Math.min(100, Math.round((currentQ / totalQ) * 100))
+    : 0;
+
+  const handledKeys = new Set([
+    "tool",
+    "query",
+    "arguments",
+    "result",
+    "results",
+    "error",
+    "overall_score",
+    "topic_scores",
+    "reason",
+    "open_gaps",
+    "region_status",
+    "status",
+    "question_index",
+    "total_questions",
+    "next_step",
+  ]);
+
+  const statCards = [];
+  if (toolName) {
+    statCards.push({
+      label: "Source",
+      value: friendlyLabel(TOOL_LABELS, toolName),
+    });
+  }
+  if (score !== null) {
+    statCards.push({
+      label: "Overall Score",
+      value: `${score.toFixed(2)} / 100`,
+    });
+  }
+  if (statusText) {
+    statCards.push({
+      label: "Status",
+      value: String(statusText).replaceAll("_", " "),
+    });
+  }
+  if (resultsList) {
+    statCards.push({
+      label: "Sources Found",
+      value: `${resultsList.length} ${resultsList.length === 1 ? "source" : "sources"}`,
+    });
+  }
+
+  const extraChips = [];
+  const regionPlanCards = [];
+  for (const [key, value] of Object.entries(details)) {
+    if (handledKeys.has(key) || value === null || value === undefined || value === "") {
+      continue;
+    }
+    if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    ) {
+      statCards.push({
+        label: humanizeKey(key),
+        value: formatSimpleValue(key, value),
+      });
+    } else if (Array.isArray(value) && value.length > 0) {
+      if (key === "cited_finding_ids") {
+        statCards.push({
+          label: humanizeKey(key),
+          value: formatSimpleValue(key, value),
+        });
+      } else if (
+        key === "regions" &&
+        value.every((item) => item && typeof item === "object" && item.region)
+      ) {
+        for (const entry of value) {
+          regionPlanCards.push(entry);
+        }
+      } else if (value.every((item) => typeof item === "string")) {
+        extraChips.push({ label: humanizeKey(key), items: value });
+      }
+    }
+  }
+
+  const hasAnyContent =
+    hasQuestionProgress ||
+    statCards.length > 0 ||
+    Boolean(query) ||
+    Boolean(reason) ||
+    topicScores.length > 0 ||
+    Boolean(rawError) ||
+    Boolean(resultsList && resultsList.length > 0) ||
+    regionPlanCards.length > 0 ||
+    extraChips.length > 0 ||
+    openGaps.length > 0;
+
+  if (!hasAnyContent) return null;
 
   return (
     <div className="trace-friendly-details">
-      {!hasStructured && (
-        <span className="trace-detail-value">
-          Progress details were saved for this step.
-        </span>
-      )}
-      {toolName && (
-        <div className="trace-detail-row">
-          <span className="trace-detail-label">Source:</span>
-          <span className="trace-detail-value">
-            {friendlyLabel(TOOL_LABELS, toolName)}
-          </span>
+      {hasQuestionProgress && (
+        <div className="trace-progress-wrap">
+          <div className="trace-progress-head">
+            <span>
+              Question {currentQ} of {totalQ}
+            </span>
+            <span>{qPct}%</span>
+          </div>
+          <div className="trace-progress-bar" aria-hidden="true">
+            <div className="trace-progress-fill" style={{ width: `${qPct}%` }} />
+          </div>
         </div>
       )}
+
+      {statCards.length > 0 && (
+        <div className="trace-stat-grid">
+          {statCards.map((card) => (
+            <div key={card.label} className="trace-stat-card">
+              <span className="trace-stat-label">{card.label}</span>
+              <strong className="trace-stat-value">{card.value}</strong>
+            </div>
+          ))}
+        </div>
+      )}
+
       {query && (
         <div className="trace-detail-row">
           <span className="trace-detail-label">Searched for:</span>
           <span className="trace-detail-value">&ldquo;{query}&rdquo;</span>
         </div>
       )}
-      {resultsList && (
-        <div className="trace-detail-row">
-          <span className="trace-detail-label">Found:</span>
-          <span className="trace-detail-value">
-            {resultsList.length} {resultsList.length === 1 ? "source" : "sources"}
-          </span>
-        </div>
-      )}
-      {score && (
-        <div className="trace-detail-row">
-          <span className="trace-detail-label">Score:</span>
-          <span className="trace-detail-value">{score}</span>
-        </div>
-      )}
-      {statusText && (
-        <div className="trace-detail-row">
-          <span className="trace-detail-label">Status:</span>
-          <span className="trace-detail-value">{String(statusText)}</span>
-        </div>
-      )}
+
       {reason && (
         <div className="trace-detail-row">
           <span className="trace-detail-label">Why:</span>
           <span className="trace-detail-value">{reason}</span>
         </div>
       )}
+
+      {topicScores.length > 0 && (
+        <div className="trace-topic-bars">
+          {topicScores.map(([topic, value]) => (
+            <div key={topic} className="trace-progress-wrap">
+              <div className="trace-progress-head">
+                <span>{friendlyLabel(TOPIC_LABELS, topic)}</span>
+                <span>{value.toFixed(0)} / 100</span>
+              </div>
+              <div className="trace-progress-bar" aria-hidden="true">
+                <div
+                  className="trace-progress-fill"
+                  style={{ width: `${Math.max(0, Math.min(100, value))}%` }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {rawError && (
         <p className="trace-detail-error" role="status">
           {friendlyErrorText(rawError)}
         </p>
       )}
+
+      {resultsList && resultsList.length > 0 && (
+        <div>
+          <span className="trace-detail-label">Sources reviewed:</span>
+          <ul className="trace-sources-list">
+            {resultsList.slice(0, 5).map((source, idx) => {
+              const safeUrl = safeHttpUrl(source?.url);
+              const title = source?.title || safeUrl || `Source ${idx + 1}`;
+              return (
+                <li key={idx} className="trace-source-card">
+                  {safeUrl ? (
+                    <a
+                      href={safeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="trace-source-link"
+                    >
+                      {title}
+                    </a>
+                  ) : (
+                    <strong>{title}</strong>
+                  )}
+                  {source?.snippet && (
+                    <p className="trace-source-snippet">{source.snippet}</p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      {regionPlanCards.length > 0 && (
+        <div className="trace-stat-grid">
+          {regionPlanCards.map((entry, idx) => (
+            <div key={entry.region || idx} className="trace-stat-card">
+              <span className="trace-stat-label">{entry.region}</span>
+              <strong className="trace-stat-value">
+                {Array.isArray(entry.questions)
+                  ? `${entry.questions.length} ${entry.questions.length === 1 ? "question" : "questions"}`
+                  : typeof entry.question_count === "number"
+                    ? `${entry.question_count} ${entry.question_count === 1 ? "question" : "questions"}`
+                    : "Planned"}
+              </strong>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {extraChips.map((group) => (
+        <div key={group.label}>
+          <span className="trace-detail-label">{group.label}:</span>
+          <div className="trace-chip-list">
+            {group.items.map((item, idx) => (
+              <span key={idx} className="trace-chip">
+                {friendlyErrorText(item)}
+              </span>
+            ))}
+          </div>
+        </div>
+      ))}
+
       {openGaps.length > 0 && (
         <div>
           <span className="trace-detail-label">Still missing / needs attention:</span>
@@ -188,10 +421,6 @@ function renderFriendlyDetails(details) {
           </ul>
         </div>
       )}
-      <details className="trace-raw-details">
-        <summary>Technical details (for developers)</summary>
-        <pre>{JSON.stringify(details, null, 2)}</pre>
-      </details>
     </div>
   );
 }
@@ -671,12 +900,17 @@ export function LiveTraceView({ analysis, onAnalysisUpdate, onTraceEvent }) {
                 </time>
               </div>
               <p className="trace-summary">{friendlySummary(item)}</p>
-              {hasDetails(item.details) && (
-                <details className="trace-details">
-                  <summary>See details</summary>
-                  {renderFriendlyDetails(item.details)}
-                </details>
-              )}
+              {hasDetails(item.details) &&
+                (() => {
+                  const content = renderFriendlyDetails(item.details);
+                  if (!content) return null;
+                  return (
+                    <details className="trace-details">
+                      <summary>See details</summary>
+                      {content}
+                    </details>
+                  );
+                })()}
             </li>
           ))}
         </ol>

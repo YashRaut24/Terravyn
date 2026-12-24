@@ -231,11 +231,22 @@ describe("LiveTraceView", () => {
     });
   });
 
-  it("translates technical PyMongo errors into plain-English messages with collapsed raw JSON", async () => {
+  it("renders friendly UI cards and progress bars with zero raw JSON or developer labels", async () => {
     const user = userEvent.setup();
     const failed = makeAnalysis({
       status: "failed",
       trace: [
+        {
+          id: "t-q",
+          seq: 4,
+          kind: "plan",
+          stage: "question_started",
+          region: "North America",
+          topic: "demand",
+          summary: "Checking customer demand in North America.",
+          details: { question_index: 0, total_questions: 5 },
+          timestamp: "2026-12-23T15:32:35Z",
+        },
         {
           id: "t-err",
           seq: 12,
@@ -247,6 +258,7 @@ describe("LiveTraceView", () => {
           details: {
             reason: "repeated tool failure",
             region_status: "failed",
+            question_count: 5,
             open_gaps: [
               "Tool web_search failed: Database objects do not implement truth value testing or bool(). Please compare with None instead: database is not None",
             ],
@@ -258,16 +270,25 @@ describe("LiveTraceView", () => {
 
     render(<LiveTraceView analysis={failed} onAnalysisUpdate={vi.fn()} />);
 
+    expect(screen.getByText("Checking question")).toBeInTheDocument();
     expect(
       screen.getByText("Stopped North America: repeated search issues.")
     ).toBeInTheDocument();
     expect(screen.getByText("Paused early")).toBeInTheDocument();
-    expect(screen.getByText("Customer Demand")).toBeInTheDocument();
+    expect(screen.getAllByText("Customer Demand").length).toBeGreaterThanOrEqual(1);
 
-    await user.click(screen.getByText("See details"));
+    const toggles = screen.getAllByText("See details");
+    await user.click(toggles[0]);
+    expect(screen.getByText("Question 1 of 5")).toBeInTheDocument();
+    expect(screen.getByText("20%")).toBeInTheDocument();
+
+    await user.click(toggles[1]);
+    expect(screen.getByText("Questions to check")).toBeInTheDocument();
     expect(
       screen.getByText(/A temporary technical issue interrupted this search/i)
     ).toBeInTheDocument();
-    expect(screen.getByText("Technical details (for developers)")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Technical details \(for developers\)/i)
+    ).not.toBeInTheDocument();
   });
 });

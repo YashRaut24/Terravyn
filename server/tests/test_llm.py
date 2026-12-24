@@ -127,6 +127,32 @@ class LlmResilienceTests(unittest.TestCase):
 
         self.assertEqual(client.chat.completions.create.call_count, 1)
 
+    def test_honors_retry_after_header_and_groq_message_hint(self):
+        header_err = _FakeHttpError(429, "rate limited")
+        header_err.response = SimpleNamespace(headers={"retry-after": "3.5"})
+        msg_err = _FakeHttpError(429, "Rate limit reached. Please try again in 1500ms.")
+        client = Mock()
+        client.chat.completions.create.side_effect = [
+            header_err,
+            msg_err,
+            _ok_response(tokens=90),
+        ]
+        sleeps: list[float] = []
+
+        resp = call_chat_completion(
+            client,
+            stage="research",
+            model="primary-model",
+            messages=[],
+            max_retries=2,
+            retry_base_seconds=0.5,
+            fallback_model="",
+            sleep_fn=sleeps.append,
+        )
+
+        self.assertEqual(resp.usage.total_tokens, 90)
+        self.assertEqual(sleeps, [3.75, 1.75])
+
     def test_budget_guards_enforce_duration_token_and_cost_caps(self):
         # Wall-clock cap
         expired_budget = AnalysisBudget(
