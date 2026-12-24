@@ -1,16 +1,20 @@
-import { useRef } from "react";
-
 import { useAuth } from "../context/AuthContext";
 import { Link } from "../router/Router";
 import "./LandingPage.css";
 
-const WORKFLOW_STEPS = [
+const QUICK_STEPS = [
+  { num: 1, title: "Enter product", note: "Add price range & 1–5 regions." },
+  { num: 2, title: "Add files", note: "Optional internal PDFs or CSVs." },
+  { num: 3, title: "Live research", note: "Real web sources & progress." },
+  { num: 4, title: "Compare scores", note: "Adjust weights & test prices." },
+  { num: 5, title: "Review & decide", note: "Comment, share, and approve." },
+];
+
+const CAPABILITIES = [
   {
-    num: 1,
-    title: "Enter your product",
+    title: "Live Web Research",
     description:
-      "Type what you sell, your price range, target customers, and up to 5 countries or regions to compare.",
-    tag: "Takes under 1 minute",
+      "Fetches fresh articles and sources for any country or region you type — from major markets to emerging ones.",
     icon: (
       <svg
         width="18"
@@ -23,17 +27,16 @@ const WORKFLOW_STEPS = [
         strokeLinejoin="round"
         aria-hidden="true"
       >
-        <path d="M12 20h9" />
-        <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+        <circle cx="12" cy="12" r="10" />
+        <path d="M2 12h20" />
+        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z" />
       </svg>
     ),
   },
   {
-    num: 2,
-    title: "Add your own files",
+    title: "Your Own Documents",
     description:
-      "Optionally upload sales sheets, pricing PDFs, or team notes so recommendations use your real business facts.",
-    tag: "Optional · Private to you",
+      "Upload private PDF, CSV, TXT, or Markdown files so reports factor in your real sales data, pricing, and notes.",
     icon: (
       <svg
         width="18"
@@ -48,17 +51,15 @@ const WORKFLOW_STEPS = [
       >
         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
         <path d="M14 2v6h6" />
-        <path d="M12 18v-6" />
-        <path d="m9 15 3-3 3 3" />
+        <path d="M16 13H8" />
+        <path d="M16 17H8" />
       </svg>
     ),
   },
   {
-    num: 3,
-    title: "Watch the research live",
+    title: "Custom Priority Sliders",
     description:
-      "Terravyn researches every region step by step, lists the exact sources it finds, and flags anything still unknown.",
-    tag: "Real-time progress updates",
+      "Weight demand, competition, local rules, and sales channels to match your strategy — rankings update instantly.",
     icon: (
       <svg
         width="18"
@@ -71,17 +72,19 @@ const WORKFLOW_STEPS = [
         strokeLinejoin="round"
         aria-hidden="true"
       >
-        <circle cx="11" cy="11" r="8" />
-        <path d="m21 21-4.3-4.3" />
+        <line x1="4" x2="20" y1="6" y2="6" />
+        <line x1="4" x2="20" y1="12" y2="12" />
+        <line x1="4" x2="20" y1="18" y2="18" />
+        <circle cx="9" cy="6" r="2" fill="currentColor" />
+        <circle cx="15" cy="12" r="2" fill="currentColor" />
+        <circle cx="11" cy="18" r="2" fill="currentColor" />
       </svg>
     ),
   },
   {
-    num: 4,
-    title: "Compare & test prices",
+    title: "Price-Range Testing",
     description:
-      "See markets ranked 0–100, move sliders to prioritize what matters most, and preview alternate price levels.",
-    tag: "Instant re-ranking",
+      "Simulate how moving from budget to premium or enterprise affects each region before committing a launch price.",
     icon: (
       <svg
         width="18"
@@ -94,19 +97,15 @@ const WORKFLOW_STEPS = [
         strokeLinejoin="round"
         aria-hidden="true"
       >
-        <path d="M3 3v18h18" />
-        <path d="M18 17V9" />
-        <path d="M13 17V5" />
-        <path d="M8 17v-3" />
+        <line x1="12" x2="12" y1="2" y2="22" />
+        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
       </svg>
     ),
   },
   {
-    num: 5,
-    title: "Review, share & decide",
+    title: "Side-by-Side Run Comparison",
     description:
-      "Discuss with teammates, download or share a read-only link, and approve, reject, or rerun before spending budget.",
-    tag: "You make the final call",
+      "Compare two saved analyses to spot score changes, ranking shifts, and how your strategy evolved over time.",
     icon: (
       <svg
         width="18"
@@ -119,57 +118,89 @@ const WORKFLOW_STEPS = [
         strokeLinejoin="round"
         aria-hidden="true"
       >
-        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-        <path d="m9 11 3 3L22 4" />
+        <rect width="7" height="16" x="3" y="4" rx="1" />
+        <rect width="7" height="16" x="14" y="4" rx="1" />
+      </svg>
+    ),
+  },
+  {
+    title: "Export & Shareable Links",
+    description:
+      "Download clean CSV, HTML, or PDF reports, or send expiring read-only links to managers and partners.",
+    icon: (
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+        <polyline points="16 6 12 2 8 6" />
+        <line x1="12" x2="12" y1="2" y2="15" />
       </svg>
     ),
   },
 ];
 
-const RESEARCH_PILLARS = [
+const COMPARISONS = [
   {
-    title: "Customer Demand",
-    description: "Are people already looking for and buying products like yours?",
+    before: "Days spent juggling browser tabs and spreadsheets",
+    after: "Structured multi-region research organized in one workspace",
   },
   {
-    title: "Competition",
-    description: "Who else is selling there, and how crowded is the market?",
+    before: "Confident-sounding answers with no proof behind them",
+    after: "Every claim tied to real sources, with missing info flagged clearly",
   },
   {
-    title: "Rules & Requirements",
-    description: "What local laws, approvals, or compliance steps apply?",
-  },
-  {
-    title: "Ways to Sell",
-    description: "How easy is it to reach buyers, ship orders, or find partners?",
+    before: "Scattered approval threads over chat and email",
+    after: "Role-based team reviews, comments, and final sign-off in one place",
   },
 ];
 
 const AUDIENCES = [
   {
-    title: "Founders & Product Leaders",
+    title: "Founders & Product Teams",
     description:
-      "Quickly decide which country or region deserves your launch budget first, backed by clear proof.",
+      "Pick your next launch market with confidence instead of guessing where to spend budget first.",
   },
   {
-    title: "Strategy & Research Teams",
+    title: "Strategy & Market Analysts",
     description:
-      "Combine web research with your own internal files, compare past runs, and test pricing changes fast.",
+      "Combine public web research with internal files, test price changes, and compare revisions cleanly.",
   },
   {
-    title: "Managers & Stakeholders",
+    title: "Leaders & Stakeholders",
     description:
-      "Review clear reports, leave comments, flag outdated facts, and approve plans from one shared link.",
+      "Review concise cited reports, ask questions in comments, and approve or request updates quickly.",
+  },
+];
+
+const FAQS = [
+  {
+    q: "Do I need any technical skills to use Terravyn?",
+    a: "No. Just enter your product, price range, target customers, and up to 5 regions. Everything runs through plain-English screens, visual scores, and clickable sources.",
+  },
+  {
+    q: "Where does the research come from?",
+    a: "Terravyn searches the live web for every region you enter, reads relevant pages, and optionally checks private documents you upload. If reliable evidence is missing, it flags the gap instead of guessing.",
+  },
+  {
+    q: "Are my uploaded documents and analyses private?",
+    a: "Yes. Every file, report, and comment stays private to your account unless you explicitly share an analysis with a team workspace or create an expiring read-only link. You can also export or delete your data anytime from Settings.",
+  },
+  {
+    q: "Can my whole team review and approve reports together?",
+    a: "Yes. Create a team workspace and assign roles — owners manage everything, approvers can approve or reject plans, and viewers can read and leave comments.",
   },
 ];
 
 export function LandingPage() {
   const { user } = useAuth();
-  const stepsRef = useRef(null);
-
-  function scrollToSteps() {
-    stepsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
 
   return (
     <div className="landing-page">
@@ -177,12 +208,12 @@ export function LandingPage() {
         <div className="landing-hero-copy">
           <span className="eyebrow">Plan Your Next Market Launch</span>
           <h1 className="landing-hero-title">
-            Know which market to launch in next — with proof you can trust.
+            Know which market to launch in next — backed by real sources.
           </h1>
           <p className="muted-text landing-hero-subtitle">
-            Terravyn helps you compare countries and regions side by side before you
-            invest. It checks demand, competition, local rules, and sales channels,
-            shows every source clearly, and waits for your team&apos;s approval.
+            Compare countries and regions across demand, competition, local rules, and
+            sales channels. Every report links to real evidence and waits for your
+            team&apos;s sign-off.
           </p>
 
           <div className="landing-hero-actions">
@@ -200,19 +231,16 @@ export function LandingPage() {
                 </Link>
               </>
             )}
-            <button type="button" className="btn-secondary" onClick={scrollToSteps}>
-              See How It Works
-            </button>
+            <Link to="/how-it-works" className="btn-secondary">
+              How It Works
+            </Link>
           </div>
 
-          {!user && (
-            <p className="landing-hero-note">
-              Want to look around first?{" "}
-              <Link to="/demo" className="landing-inline-link">
-                Open a read-only sample report →
-              </Link>
-            </p>
-          )}
+          <div className="landing-hero-trust" aria-label="Key highlights">
+            <span>✓ Live web sources</span>
+            <span>✓ Private file uploads</span>
+            <span>✓ Team approvals &amp; roles</span>
+          </div>
         </div>
 
         <div className="landing-feature-card">
@@ -220,99 +248,82 @@ export function LandingPage() {
           <ul className="landing-features">
             <li>
               <strong>Clear 0–100 rankings</strong>
-              <span>
-                See which region leads overall and adjust what matters most to your
-                business.
-              </span>
+              <span>See which region leads and adjust priorities with sliders.</span>
             </li>
             <li>
-              <strong>Sources you can double-check</strong>
-              <span>
-                Every claim points back to real evidence — and open questions are never
-                hidden.
-              </span>
+              <strong>Verified sources &amp; gaps</strong>
+              <span>Every claim links to real proof; missing info is flagged.</span>
             </li>
             <li>
-              <strong>Team review &amp; final sign-off</strong>
-              <span>
-                Leave comments, flag anything outdated, export reports, and approve
-                before acting.
-              </span>
+              <strong>Team review &amp; approval</strong>
+              <span>Comment, share read-only links, and approve before investing.</span>
             </li>
           </ul>
         </div>
       </section>
 
-      <section
-        className="card"
-        id="how-it-works"
-        aria-label="How Terravyn works"
-        ref={stepsRef}
-      >
-        <div className="landing-section-head">
-          <span className="eyebrow">Step-by-Step Guide</span>
-          <h2>How to use Terravyn in 5 simple steps</h2>
-          <p className="muted-text">
-            No technical setup needed — just follow the flow from product idea to team
-            decision.
-          </p>
+      <section className="card" aria-label="Quick steps to use Terravyn">
+        <div className="landing-strip-head">
+          <h2>How Terravyn works in 5 quick steps</h2>
+          <Link to="/how-it-works" className="btn-secondary btn-sm">
+            See Detailed Visual Guide →
+          </Link>
         </div>
 
-        <ol className="flow-track">
-          {WORKFLOW_STEPS.map((step) => (
-            <li key={step.num} className="flow-step">
-              <div className="flow-step-top">
-                <span className="flow-step-badge">Step {step.num}</span>
-                <span className="flow-step-icon">{step.icon}</span>
-              </div>
-              <h3>{step.title}</h3>
-              <p>{step.description}</p>
-              <span className="flow-step-tag">{step.tag}</span>
+        <ol className="landing-strip">
+          {QUICK_STEPS.map((step) => (
+            <li key={step.num} className="landing-strip-item">
+              <span className="landing-strip-num">{step.num}</span>
+              <strong>{step.title}</strong>
+              <span>{step.note}</span>
             </li>
           ))}
         </ol>
       </section>
 
-      <section className="card" aria-label="What Terravyn checks">
+      <section className="card" aria-label="Key capabilities">
         <div className="landing-section-head">
-          <span className="eyebrow">At a Glance</span>
-          <h2>How every region gets scored</h2>
-          <p className="muted-text">
-            Each market is reviewed across four straightforward business areas, then
-            combined into one ranked score.
-          </p>
+          <div>
+            <span className="eyebrow">Everything In One Place</span>
+            <h2>Built to take you from question to confident decision</h2>
+          </div>
         </div>
 
-        <div className="pillars-grid">
-          {RESEARCH_PILLARS.map((pillar) => (
-            <div key={pillar.title} className="pillar-card">
-              <h3>{pillar.title}</h3>
-              <p>{pillar.description}</p>
+        <div className="capabilities-grid">
+          {CAPABILITIES.map((item) => (
+            <div key={item.title} className="capability-card">
+              <span className="capability-icon">{item.icon}</span>
+              <h3>{item.title}</h3>
+              <p>{item.description}</p>
             </div>
           ))}
         </div>
+      </section>
 
-        <div className="flow-outcome-bar" aria-label="Decision summary flow">
-          <span>4 Business Areas</span>
-          <span className="flow-outcome-arrow" aria-hidden="true">
-            →
-          </span>
-          <span>1 Ranked Score (0–100)</span>
-          <span className="flow-outcome-arrow" aria-hidden="true">
-            →
-          </span>
-          <span>Cited Report + Missing Gaps</span>
-          <span className="flow-outcome-arrow" aria-hidden="true">
-            →
-          </span>
-          <span>Your Approval or Feedback Rerun</span>
+      <section className="card" aria-label="Why teams switch to Terravyn">
+        <div className="landing-section-head">
+          <div>
+            <span className="eyebrow">Why Terravyn</span>
+            <h2>A better way than guesswork or messy spreadsheets</h2>
+          </div>
+        </div>
+
+        <div className="compare-strip-grid">
+          {COMPARISONS.map((row) => (
+            <div key={row.after} className="compare-strip-card">
+              <span className="compare-strip-before">{row.before}</span>
+              <span className="compare-strip-after">{row.after}</span>
+            </div>
+          ))}
         </div>
       </section>
 
       <section className="card" aria-label="Who uses Terravyn">
         <div className="landing-section-head">
-          <span className="eyebrow">Built For Teams</span>
-          <h2>Who Terravyn is made for</h2>
+          <div>
+            <span className="eyebrow">Who It&apos;s For</span>
+            <h2>Designed for teams making real launch decisions</h2>
+          </div>
         </div>
 
         <div className="audience-grid">
@@ -325,24 +336,55 @@ export function LandingPage() {
         </div>
       </section>
 
-      {!user && (
-        <section className="card landing-cta-band" aria-label="Get started">
+      <section className="card" aria-label="Frequently asked questions">
+        <div className="landing-section-head">
           <div>
-            <h2>Ready to pick your next market?</h2>
-            <p className="muted-text">
-              Create a free account and launch your first comparison in minutes.
-            </p>
+            <span className="eyebrow">FAQ</span>
+            <h2>Common questions</h2>
           </div>
-          <div className="page-header-actions">
-            <Link to="/signup" className="btn-primary">
-              Create Free Account
-            </Link>
-            <Link to="/login" className="btn-secondary">
-              Log In
-            </Link>
-          </div>
-        </section>
-      )}
+        </div>
+
+        <div className="faq-list">
+          {FAQS.map((item) => (
+            <details key={item.q} className="faq-item">
+              <summary>{item.q}</summary>
+              <p>{item.a}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+
+      <section className="card landing-cta-band" aria-label="Get started">
+        <div>
+          <h2>Ready to pick your next market?</h2>
+          <p className="muted-text">
+            {user
+              ? "Jump straight into a new multi-region comparison."
+              : "Create a free account and start your first real market comparison today."}
+          </p>
+        </div>
+        <div className="page-header-actions">
+          {user ? (
+            <>
+              <Link to="/new" className="btn-primary">
+                + New Analysis
+              </Link>
+              <Link to="/dashboard" className="btn-secondary">
+                Go to Dashboard
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link to="/signup" className="btn-primary">
+                Get Started Free
+              </Link>
+              <Link to="/login" className="btn-secondary">
+                Log In
+              </Link>
+            </>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

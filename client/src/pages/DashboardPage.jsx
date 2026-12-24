@@ -1,18 +1,9 @@
-import { OnboardingChecklist } from "../components/OnboardingChecklist";
 import { useAuth } from "../context/AuthContext";
-import { Link, buildAnalysisPath, useRouter } from "../router/Router";
+import { Link, buildAnalysisPath } from "../router/Router";
 import "./DashboardPage.css";
 
-export function DashboardPage({
-  analyses = [],
-  totalCount = null,
-  loading = false,
-  onboardingDismissed = false,
-  onUseTemplate,
-  onDismissOnboarding,
-}) {
+export function DashboardPage({ analyses = [], totalCount = null, loading = false }) {
   const { user } = useAuth();
-  const { navigate } = useRouter();
 
   const total = typeof totalCount === "number" ? totalCount : analyses.length;
   const awaitingCount = analyses.filter((a) => a.status === "awaiting_approval").length;
@@ -20,11 +11,6 @@ export function DashboardPage({
   const runningCount = analyses.filter(
     (a) => a.status === "pending" || a.status === "running"
   ).length;
-
-  function handleTemplateClick(template) {
-    onUseTemplate?.(template);
-    navigate("/new");
-  }
 
   return (
     <div className="dashboard-page">
@@ -60,13 +46,6 @@ export function DashboardPage({
           <strong className="dashboard-kpi-value">{runningCount}</strong>
         </div>
       </div>
-
-      {!loading && analyses.length === 0 && !onboardingDismissed && (
-        <OnboardingChecklist
-          onUseTemplate={handleTemplateClick}
-          onDismiss={onDismissOnboarding}
-        />
-      )}
 
       <div className="dashboard-quick-grid" aria-label="Quick actions">
         <Link to="/new" className="quick-action-card">

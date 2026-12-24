@@ -1,14 +1,8 @@
 import { AnalysisForm } from "../components/AnalysisForm";
-import { OnboardingChecklist } from "../components/OnboardingChecklist";
 import { Link } from "../router/Router";
 import "./NewAnalysisPage.css";
 
-export function NewAnalysisPage({
-  prefill = null,
-  showTemplates = true,
-  onUseTemplate,
-  onCreated,
-}) {
+export function NewAnalysisPage({ onCreated }) {
   return (
     <div className="new-analysis-page">
       <div className="page-header">
@@ -21,7 +15,7 @@ export function NewAnalysisPage({
         </div>
         <div className="page-header-actions">
           <Link to="/documents" className="btn-secondary btn-sm">
-            Manage Private Docs
+            Manage Documents
           </Link>
           <Link to="/dashboard" className="btn-secondary btn-sm">
             ← Back to Dashboard
@@ -29,11 +23,7 @@ export function NewAnalysisPage({
         </div>
       </div>
 
-      {showTemplates && onUseTemplate && (
-        <OnboardingChecklist onUseTemplate={onUseTemplate} />
-      )}
-
-      <AnalysisForm onCreated={onCreated} prefill={prefill} />
+      <AnalysisForm onCreated={onCreated} />
     </div>
   );
 }

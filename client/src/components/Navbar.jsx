@@ -49,7 +49,7 @@ export function Navbar({ totalAnalysesCount = null }) {
 
   const publicLinks = [
     { to: "/", label: "Overview" },
-    { to: "/demo", label: "Demo" },
+    { to: "/how-it-works", label: "How It Works" },
   ];
 
   const pillClass = !isOnline

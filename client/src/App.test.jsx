@@ -413,7 +413,7 @@ describe("App multi-page routing and user workflows", () => {
     expect(healthSpy).toHaveBeenCalledTimes(2);
   });
 
-  it("opens the read-only guest demo sandbox from landing page without auth", async () => {
+  it("opens the detailed How It Works guide from landing page without auth", async () => {
     window.localStorage.clear();
     window.history.replaceState({}, "", "/");
     const user = userEvent.setup();
@@ -426,18 +426,16 @@ describe("App multi-page routing and user workflows", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByRole("link", { name: /Open a read-only sample report/i })
+        screen.getByRole("link", { name: /See Detailed Visual Guide/i })
       ).toBeInTheDocument()
     );
 
-    await user.click(
-      screen.getByRole("link", { name: /Open a read-only sample report/i })
-    );
+    await user.click(screen.getByRole("link", { name: /See Detailed Visual Guide/i }));
     await waitFor(
-      () => expect(screen.getByText("Read-Only Guest Sandbox")).toBeInTheDocument(),
+      () => expect(screen.getByText("End-to-End Flow Diagram")).toBeInTheDocument(),
       { timeout: 5000 }
     );
-    expect(window.location.pathname).toBe("/demo");
-    expect(screen.getByText("84.20 / 100")).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/how-it-works");
+    expect(screen.getByText("Team Roles & Permissions")).toBeInTheDocument();
   });
 });

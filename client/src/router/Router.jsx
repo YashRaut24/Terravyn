@@ -39,8 +39,8 @@ export function parseAppRoute(pathname) {
       isGuestOnly: true,
     };
   }
-  if (normalized === "/demo") {
-    return { page: "demo", analysisId: null, shareToken: null, isPublic: true };
+  if (normalized === "/how-it-works" || normalized === "/demo") {
+    return { page: "how_it_works", analysisId: null, shareToken: null, isPublic: true };
   }
   if (normalized === "/terms") {
     return { page: "terms", analysisId: null, shareToken: null, isPublic: true };

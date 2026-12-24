@@ -32,8 +32,8 @@ const ForgotPasswordPage = lazy(() =>
     default: mod.ForgotPasswordPage,
   }))
 );
-const DemoSandboxPage = lazy(() =>
-  import("./pages/DemoSandboxPage").then((mod) => ({ default: mod.DemoSandboxPage }))
+const HowItWorksPage = lazy(() =>
+  import("./pages/HowItWorksPage").then((mod) => ({ default: mod.HowItWorksPage }))
 );
 const SharedReportPage = lazy(() =>
   import("./pages/SharedReportPage").then((mod) => ({
@@ -108,15 +108,6 @@ function AppShell() {
   const [totalAnalysesCount, setTotalAnalysesCount] = useState(null);
   const [analysesLoading, setAnalysesLoading] = useState(false);
   const [analysesError, setAnalysesError] = useState(null);
-  const [formPrefill, setFormPrefill] = useState(null);
-  const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
-    if (typeof window === "undefined") return false;
-    try {
-      return window.localStorage.getItem("terravyn_onboarding_dismissed") === "1";
-    } catch {
-      return false;
-    }
-  });
 
   const loadUserAnalyses = useCallback(async () => {
     setAnalysesLoading(true);
@@ -287,23 +278,6 @@ function AppShell() {
     [handleAnalysisUpdate, navigate]
   );
 
-  const handleUseTemplate = useCallback(
-    (template) => {
-      setFormPrefill({ ...template, _seq: Date.now() });
-      pushToast(`Loaded template: ${template.title}`, "info");
-    },
-    [pushToast]
-  );
-
-  const handleDismissOnboarding = useCallback(() => {
-    setOnboardingDismissed(true);
-    try {
-      window.localStorage.setItem("terravyn_onboarding_dismissed", "1");
-    } catch {
-      // Ignore storage access errors.
-    }
-  }, []);
-
   const handleReportFeedback = useCallback(
     (vote) => {
       if (vote === "up") {
@@ -345,14 +319,8 @@ function AppShell() {
     if (route.page === "landing") {
       return <LandingPage />;
     }
-    if (route.page === "demo") {
-      return (
-        <DemoSandboxPage
-          onBack={() => navigate(user ? "/dashboard" : "/")}
-          onSignUp={user ? undefined : () => navigate("/signup")}
-          onNotify={pushToast}
-        />
-      );
+    if (route.page === "how_it_works") {
+      return <HowItWorksPage />;
     }
     if (route.page === "shared" && route.shareToken) {
       return (
@@ -402,20 +370,10 @@ function AppShell() {
             analyses={analyses}
             totalCount={totalAnalysesCount}
             loading={analysesLoading}
-            onboardingDismissed={onboardingDismissed}
-            onUseTemplate={handleUseTemplate}
-            onDismissOnboarding={handleDismissOnboarding}
           />
         );
       case "new":
-        return (
-          <NewAnalysisPage
-            prefill={formPrefill}
-            showTemplates
-            onUseTemplate={handleUseTemplate}
-            onCreated={handleCreated}
-          />
-        );
+        return <NewAnalysisPage onCreated={handleCreated} />;
       case "analysis_detail":
         return (
           <AnalysisDetailPage
@@ -468,9 +426,6 @@ function AppShell() {
             analyses={analyses}
             totalCount={totalAnalysesCount}
             loading={analysesLoading}
-            onboardingDismissed={onboardingDismissed}
-            onUseTemplate={handleUseTemplate}
-            onDismissOnboarding={handleDismissOnboarding}
           />
         );
     }

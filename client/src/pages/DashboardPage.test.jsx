@@ -12,10 +12,8 @@ import { makeAnalysis, makeUser } from "../test/fixtures";
 import { DashboardPage } from "./DashboardPage";
 
 describe("DashboardPage, Navbar mobile menu, and ToastContainer", () => {
-  it("renders KPIs, recent analyses links, and triggers template navigation on empty state", async () => {
+  it("renders KPIs and clean empty state without First Run Guide demo templates", async () => {
     const user = userEvent.setup();
-    const onUseTemplate = vi.fn();
-    const onDismiss = vi.fn();
     vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
     vi.spyOn(api, "getCurrentUser").mockResolvedValue(makeUser());
 
@@ -24,31 +22,26 @@ describe("DashboardPage, Navbar mobile menu, and ToastContainer", () => {
         <AuthProvider>
           <RouterProvider>
             <Navbar totalAnalysesCount={0} />
-            <DashboardPage
-              analyses={[]}
-              totalCount={0}
-              onUseTemplate={onUseTemplate}
-              onDismissOnboarding={onDismiss}
-            />
+            <DashboardPage analyses={[]} totalCount={0} />
           </RouterProvider>
         </AuthProvider>
       </ThemeProvider>
     );
 
     expect(
-      screen.getByText("Launch your first market-entry analysis")
-    ).toBeInTheDocument();
+      screen.queryByText("Launch your first market-entry analysis")
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Smart Water Bottle/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start First Analysis" })).toHaveAttribute(
+      "href",
+      "/new"
+    );
 
     // Toggle mobile menu drawer
     await user.click(screen.getByRole("button", { name: "Toggle navigation menu" }));
     expect(
       screen.getByRole("navigation", { name: "Mobile navigation" })
     ).toBeInTheDocument();
-
-    // Click onboarding starter template -> routes to /new
-    await user.click(screen.getByRole("button", { name: /Smart Water Bottle/i }));
-    expect(onUseTemplate).toHaveBeenCalledTimes(1);
-    expect(window.location.pathname).toBe("/new");
   });
 
   it("renders recent analyses list with links to /analyses/:id", () => {

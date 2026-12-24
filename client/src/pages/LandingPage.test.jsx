@@ -7,7 +7,7 @@ import { RouterProvider } from "../router/Router";
 import { LandingPage } from "./LandingPage";
 
 describe("LandingPage", () => {
-  it("renders plain-language overview, 5-step workflow flowchart, scoring pillars, and auth CTAs", () => {
+  it("renders overview, quick 5-step strip, capabilities, comparisons, FAQ, and links to How It Works", () => {
     vi.spyOn(api, "checkHealth").mockResolvedValue({ status: "ok" });
     vi.spyOn(api, "getCurrentUser").mockRejectedValue({ response: { status: 401 } });
 
@@ -22,23 +22,27 @@ describe("LandingPage", () => {
     expect(
       screen.getByText(/Know which market to launch in next/i)
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Get Started Free" })).toHaveAttribute(
-      "href",
-      "/signup"
-    );
+    expect(
+      screen.getAllByRole("link", { name: "Get Started Free" })[0]
+    ).toHaveAttribute("href", "/signup");
     expect(screen.getAllByRole("link", { name: "Log In" })[0]).toHaveAttribute(
       "href",
       "/login"
     );
+    expect(screen.getByRole("link", { name: "How It Works" })).toHaveAttribute(
+      "href",
+      "/how-it-works"
+    );
+    expect(screen.getByText("How Terravyn works in 5 quick steps")).toBeInTheDocument();
+    expect(screen.getByText("Live Web Research")).toBeInTheDocument();
+    expect(screen.getByText("Custom Priority Sliders")).toBeInTheDocument();
     expect(
-      screen.getByText("How to use Terravyn in 5 simple steps")
+      screen.getByText("A better way than guesswork or messy spreadsheets")
     ).toBeInTheDocument();
-    expect(screen.getByText("Enter your product")).toBeInTheDocument();
-    expect(screen.getByText("Add your own files")).toBeInTheDocument();
-    expect(screen.getByText("Watch the research live")).toBeInTheDocument();
-    expect(screen.getByText("Compare & test prices")).toBeInTheDocument();
-    expect(screen.getByText("Review, share & decide")).toBeInTheDocument();
-    expect(screen.getByText("Customer Demand")).toBeInTheDocument();
-    expect(screen.getByText("Who Terravyn is made for")).toBeInTheDocument();
+    expect(screen.getByText("Common questions")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /See Detailed Visual Guide/i })
+    ).toHaveAttribute("href", "/how-it-works");
+    expect(screen.queryByText(/sample report/i)).not.toBeInTheDocument();
   });
 });

@@ -6,8 +6,8 @@ export function Footer() {
     <footer className="app-footer">
       <span className="muted-text">© {new Date().getFullYear()} Terravyn</span>
       <div className="footer-links">
-        <Link to="/demo" className="footer-link">
-          Guest Demo
+        <Link to="/how-it-works" className="footer-link">
+          How It Works
         </Link>
         <Link to="/terms" className="footer-link">
           Terms of Service
