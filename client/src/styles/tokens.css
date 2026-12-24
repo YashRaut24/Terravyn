@@ -451,6 +451,18 @@ a {
 
 .inline-add input {
   flex: 1;
+  min-width: 0;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  color: var(--color-text-strong);
+  font: inherit;
+  font-size: 0.92rem;
+}
+
+.inline-add input::placeholder {
+  color: var(--color-text-subtle);
 }
 
 .inline-confirm {

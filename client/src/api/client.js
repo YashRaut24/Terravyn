@@ -300,6 +300,15 @@ export function getAnalysisStreamUrl(analysisId, afterSeq = 0) {
   return `${baseURL}${path}${query ? `?${query}` : ""}`;
 }
 
+export function getAnalysisCommentsWsUrl(analysisId) {
+  const path = `/api/v1/analyses/${encodeURIComponent(analysisId)}/comments/ws`;
+  const origin =
+    baseURL || (typeof window !== "undefined" ? window.location.origin : "");
+  if (!origin) return path;
+  const wsOrigin = origin.replace(/^http:/i, "ws:").replace(/^https:/i, "wss:");
+  return `${wsOrigin}${path}`;
+}
+
 export async function createShareLink(analysisId, expiresInHours = 168) {
   const { data } = await apiClient.post(
     `/api/v1/analyses/${encodeURIComponent(analysisId)}/share`,

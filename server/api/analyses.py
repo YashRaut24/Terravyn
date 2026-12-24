@@ -12,16 +12,20 @@ from fastapi import (
     HTTPException,
     Query,
     Request,
+    WebSocket,
+    WebSocketDisconnect,
     status,
 )
 from fastapi.responses import StreamingResponse
+from pydantic import ValidationError
 from pymongo.database import Database
 from server.api.dependencies import (
     get_event_broker,
     load_accessible_analysis,
     load_owned_analysis,
 )
-from server.auth import get_current_user
+from server.auth import SESSION_COOKIE_NAME, get_current_user, get_user_for_token
+from server.services.comment_ws import comment_ws_manager
 from server.job_queue import enqueue_analysis_job, get_worker_mode
 from server.rate_limit import (
     enforce_create_rate_limit,
@@ -45,7 +49,11 @@ from server.repositories.feedback import (
     upsert_claim_dispute,
     upsert_report_vote,
 )
-from server.repositories.mongo import ANALYSIS_JOBS_COLLECTION, get_database
+from server.repositories.mongo import (
+    ANALYSIS_JOBS_COLLECTION,
+    get_database,
+    get_default_database,
+)
 from server.repositories.shares import (
     create_share_link,
     list_share_links,
@@ -103,6 +111,10 @@ router = APIRouter(
     prefix="/analyses",
     tags=["analyses"],
     dependencies=[Depends(get_current_user)],
+)
+ws_router = APIRouter(
+    prefix="/analyses",
+    tags=["analyses"],
 )
 
 
@@ -930,13 +942,21 @@ def post_analysis_comment(
 ) -> AnalysisComment:
     """Post a discussion comment at the analysis approval gate."""
     _analysis, role = load_accessible_analysis(db, analysis_id, current_user)
-    return add_analysis_comment(
+    comment = add_analysis_comment(
         db,
         analysis_id=analysis_id,
         author=current_user,
         author_role=role,
         body=payload.body,
     )
+    comment_ws_manager.publish_from_sync(
+        analysis_id,
+        {
+            "type": "comment_created",
+            "comment": comment.model_dump(mode="json"),
+        },
+    )
+    return comment
 
 
 @router.delete("/{analysis_id}/comments/{comment_id}")
@@ -966,4 +986,130 @@ def remove_analysis_comment(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Comment not found.",
         )
+    comment_ws_manager.publish_from_sync(
+        analysis_id,
+        {
+            "type": "comment_deleted",
+            "comment_id": comment_id,
+        },
+    )
     return {"status": "deleted", "id": comment_id}
+
+
+@ws_router.websocket("/{analysis_id}/comments/ws")
+async def websocket_analysis_comments(
+    websocket: WebSocket,
+    analysis_id: str,
+) -> None:
+    """Real-time WebSocket room for approval-gate comments, typing, and presence."""
+    db = getattr(websocket.app.state, "database", None)
+    if db is None:
+        db = get_default_database()
+
+    raw_token = (websocket.cookies.get(SESSION_COOKIE_NAME) or "").strip()
+    current_user = get_user_for_token(db, raw_token) if raw_token else None
+    if current_user is None:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    try:
+        analysis, role = load_accessible_analysis(db, analysis_id, current_user)
+    except HTTPException:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
+    online = await comment_ws_manager.connect(analysis_id, websocket)
+    await websocket.send_json(
+        {
+            "type": "connected",
+            "online_count": online,
+            "user_id": current_user.id,
+            "role": role,
+        }
+    )
+    await comment_ws_manager.broadcast(
+        analysis_id,
+        {"type": "presence", "online_count": online},
+        exclude=websocket,
+    )
+
+    try:
+        while True:
+            data = await websocket.receive_json()
+            if not isinstance(data, dict):
+                continue
+            event_type = str(data.get("type", "")).strip()
+
+            if event_type == "ping":
+                await websocket.send_json({"type": "pong"})
+                continue
+
+            if event_type == "typing":
+                await comment_ws_manager.broadcast(
+                    analysis_id,
+                    {
+                        "type": "typing",
+                        "user_id": current_user.id,
+                        "name": current_user.name,
+                    },
+                    exclude=websocket,
+                )
+                continue
+
+            if event_type == "comment":
+                try:
+                    req = CreateCommentRequest(body=str(data.get("body", "")))
+                except ValidationError:
+                    await websocket.send_json(
+                        {
+                            "type": "error",
+                            "detail": "Comment must be between 1 and 2,000 characters.",
+                        }
+                    )
+                    continue
+                comment = add_analysis_comment(
+                    db,
+                    analysis_id=analysis_id,
+                    author=current_user,
+                    author_role=role,
+                    body=req.body,
+                )
+                await comment_ws_manager.broadcast(
+                    analysis_id,
+                    {
+                        "type": "comment_created",
+                        "comment": comment.model_dump(mode="json"),
+                    },
+                )
+                continue
+
+            if event_type == "delete":
+                comment_id = str(data.get("comment_id", "")).strip()
+                if not comment_id:
+                    continue
+                try:
+                    deleted = delete_analysis_comment(
+                        db,
+                        analysis_id=analysis_id,
+                        comment_id=comment_id,
+                        actor_id=current_user.id,
+                        analysis_owner_id=analysis.owner_id,
+                    )
+                except PermissionError as exc:
+                    await websocket.send_json({"type": "error", "detail": str(exc)})
+                    continue
+                if deleted:
+                    await comment_ws_manager.broadcast(
+                        analysis_id,
+                        {"type": "comment_deleted", "comment_id": comment_id},
+                    )
+                continue
+    except WebSocketDisconnect:
+        pass
+    finally:
+        remaining = comment_ws_manager.disconnect(analysis_id, websocket)
+        if remaining > 0:
+            await comment_ws_manager.broadcast(
+                analysis_id,
+                {"type": "presence", "online_count": remaining},
+            )
