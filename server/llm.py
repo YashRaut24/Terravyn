@@ -327,6 +327,20 @@ def call_chat_completion(
                 if attempt < resolved_retries:
                     default_delay = resolved_base * (2**attempt)
                     delay = _extract_retry_delay_seconds(exc, default_delay)
+                    # If rate-limited with a long wait and another model bucket is available,
+                    # fail over immediately instead of burning wall-clock waiting on one TPM pool.
+                    if (
+                        status_code == 429
+                        and delay > 5.0
+                        and model_idx + 1 < len(models_to_try)
+                    ):
+                        logger.warning(
+                            "LLM model %s rate-limited (wait=%.2fs); switching immediately to %s",
+                            active_model,
+                            delay,
+                            models_to_try[model_idx + 1],
+                        )
+                        break
                     logger.warning(
                         "LLM call failed (model=%s, stage=%s, status=%s, attempt=%d/%d); retrying in %.2fs",
                         active_model,

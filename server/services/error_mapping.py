@@ -35,7 +35,8 @@ def sanitize_analysis_error(exc: Exception) -> tuple[str, str]:
     exc_module = type(exc).__module__
     exc_name = type(exc).__name__.lower()
     if exc_module.startswith("groq"):
-        if "ratelimit" in exc_name:
+        status_code = getattr(exc, "status_code", None)
+        if "ratelimit" in exc_name or status_code == 429:
             return (
                 "UPSTREAM_RATE_LIMITED",
                 "The AI analysis provider is temporarily rate-limited. Please try again shortly.",
@@ -44,6 +45,11 @@ def sanitize_analysis_error(exc: Exception) -> tuple[str, str]:
             return (
                 "UPSTREAM_TIMEOUT",
                 "The AI analysis provider timed out. Please try again.",
+            )
+        if status_code == 413 or "too large" in str(exc).lower():
+            return (
+                "CONTEXT_TOO_LARGE",
+                "The gathered research data exceeded the AI model's size limit. Try fewer regions and run again.",
             )
         return (
             "UPSTREAM_SERVICE_ERROR",

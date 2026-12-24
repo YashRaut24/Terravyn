@@ -29,6 +29,14 @@ DEFAULT_CACHE_TTL_SECONDS = 3600.0
 DEFAULT_CACHE_MAX_ENTRIES = 256
 DEFAULT_WEB_SEARCH_MAX_RESULTS = 3
 MAX_WEB_SEARCH_RESULTS = 5
+DEFAULT_WEB_SEARCH_SNIPPET_MAX_CHARS = 450
+
+
+def _truncate_snippet(text: object, max_chars: int = DEFAULT_WEB_SEARCH_SNIPPET_MAX_CHARS) -> str:
+    cleaned = " ".join(str(text or "").split())
+    if len(cleaned) <= max_chars:
+        return cleaned
+    return cleaned[: max_chars - 3].rstrip() + "..."
 
 _cache_db_var: ContextVar["Database | None"] = ContextVar(
     "terravyn_search_cache_db",
@@ -277,7 +285,14 @@ def web_search(arguments: WebSearchInput) -> dict[str, object]:
                 tracker.record_cache_hit()
             return {
                 "query": arguments.query,
-                "results": cached,
+                "results": [
+                    {
+                        "title": item.get("title", ""),
+                        "snippet": _truncate_snippet(item.get("snippet", "")),
+                        "url": item.get("url", ""),
+                    }
+                    for item in cached
+                ],
             }
 
     response = httpx.post(
@@ -296,7 +311,7 @@ def web_search(arguments: WebSearchInput) -> dict[str, object]:
     results = [
         {
             "title": item["title"],
-            "snippet": item["content"],
+            "snippet": _truncate_snippet(item.get("content", "")),
             "url": item["url"],
         }
         for item in payload.get("results", [])[: arguments.max_results]

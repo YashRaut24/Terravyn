@@ -153,6 +153,34 @@ class LlmResilienceTests(unittest.TestCase):
         self.assertEqual(resp.usage.total_tokens, 90)
         self.assertEqual(sleeps, [3.75, 1.75])
 
+    def test_fast_failover_to_fallback_model_on_long_429_wait(self):
+        long_wait_err = _FakeHttpError(429, "rate limited")
+        long_wait_err.response = SimpleNamespace(headers={"retry-after": "20"})
+        client = Mock()
+        client.chat.completions.create.side_effect = [
+            long_wait_err,
+            _ok_response(model="fallback-model", tokens=70),
+        ]
+        sleeps: list[float] = []
+
+        resp = call_chat_completion(
+            client,
+            stage="research",
+            model="primary-model",
+            messages=[],
+            max_retries=3,
+            retry_base_seconds=1.0,
+            fallback_model="fallback-model",
+            sleep_fn=sleeps.append,
+        )
+
+        self.assertEqual(resp.usage.total_tokens, 70)
+        self.assertEqual(sleeps, [])
+        self.assertEqual(
+            [c.kwargs["model"] for c in client.chat.completions.create.call_args_list],
+            ["primary-model", "fallback-model"],
+        )
+
     def test_budget_guards_enforce_duration_token_and_cost_caps(self):
         # Wall-clock cap
         expired_budget = AnalysisBudget(

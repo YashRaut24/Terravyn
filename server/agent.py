@@ -470,6 +470,7 @@ def _run_analysis_impl(
                     },
                 )
             retry_attempts = 0
+            question_evidence_calls = 0
             force_final_response = False
             messages = [
                 {"role": "system", "content": SYSTEM_PROMPT},
@@ -487,13 +488,18 @@ def _run_analysis_impl(
 
             while True:
                 check_cancelled()
-                response = tracked_chat_completion(
-                    client,
-                    stage="research",
-                    model=model,
-                    messages=messages,
-                    max_completion_tokens=512,
-                    tools=[
+                research_kwargs: dict[str, object] = {
+                    "stage": "research",
+                    "model": model,
+                    "messages": messages,
+                    "max_completion_tokens": 1024,
+                    "reasoning_effort": "low",
+                    "temperature": 0,
+                }
+                if force_final_response:
+                    research_kwargs["response_format"] = {"type": "json_object"}
+                    research_kwargs["tool_choice"] = "none"
+                    research_kwargs["tools"] = [
                         {
                             "type": "function",
                             "function": {
@@ -503,10 +509,43 @@ def _run_analysis_impl(
                             },
                         }
                         for tool in router.list_tools()
-                    ],
-                    tool_choice="none" if force_final_response else "auto",
-                    temperature=0,
-                )
+                    ]
+                else:
+                    research_kwargs["tool_choice"] = "auto"
+                    research_kwargs["tools"] = [
+                        {
+                            "type": "function",
+                            "function": {
+                                "name": tool["name"],
+                                "description": tool["description"],
+                                "parameters": tool["parameters"],
+                            },
+                        }
+                        for tool in router.list_tools()
+                    ]
+
+                try:
+                    response = tracked_chat_completion(client, **research_kwargs)
+                except Exception as exc:
+                    err_text = str(exc).lower()
+                    if (
+                        "tool_use_failed" in err_text
+                        or "tool_choice is 'none'" in err_text
+                    ) and retry_attempts < MAX_RETRIES_PER_QUESTION:
+                        retry_attempts += 1
+                        force_final_response = True
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": (
+                                    "Do NOT call any tools. Using ONLY the evidence already "
+                                    "provided above, return ONLY the required observation JSON. "
+                                    "If reliable evidence is missing, put that in open_gaps."
+                                ),
+                            }
+                        )
+                        continue
+                    raise
 
                 message = response.choices[0].message
                 if not message.tool_calls:
@@ -539,9 +578,17 @@ def _run_analysis_impl(
                         messages.append(
                             {
                                 "role": "user",
-                                "content": retry_instruction(
-                                    question.question,
-                                    retry_attempts,
+                                "content": (
+                                    (
+                                        "Do NOT call any tools. Using ONLY the evidence already "
+                                        "provided above, return ONLY the required observation JSON "
+                                        "matching the schema. If evidence is missing, record it in open_gaps."
+                                    )
+                                    if force_final_response
+                                    else retry_instruction(
+                                        question.question,
+                                        retry_attempts,
+                                    )
                                 ),
                             }
                         )
@@ -781,6 +828,8 @@ def _run_analysis_impl(
                     tracker.record_tool_call((time.perf_counter() - tool_start) * 1000.0)
                     is_empty_result = has_empty_tool_result(result)
                     empty_tool_result_seen = empty_tool_result_seen or is_empty_result
+                    if not is_empty_result and not (isinstance(result, dict) and "error" in result):
+                        question_evidence_calls += 1
                     with analysis_lock:
                         state.tool_calls += 1
                         if isinstance(result, dict) and "error" in result:
@@ -843,9 +892,17 @@ def _run_analysis_impl(
                         messages.append(
                             {
                                 "role": "user",
-                                "content": retry_instruction(
-                                    question.question,
-                                    retry_attempts,
+                                "content": (
+                                    (
+                                        "Do NOT call any tools. Using ONLY the evidence already "
+                                        "provided above, return ONLY the required observation JSON "
+                                        "matching the schema. If evidence is missing, record it in open_gaps."
+                                    )
+                                    if force_final_response
+                                    else retry_instruction(
+                                        question.question,
+                                        retry_attempts,
+                                    )
                                 ),
                             }
                         )
@@ -875,6 +932,21 @@ def _run_analysis_impl(
                                 ),
                             }
                         )
+
+                elif not stop_region and question_evidence_calls >= 2:
+                    # We already gathered solid evidence for this question; compel a structured
+                    # observation so the model doesn't loop redundant searches and blow TPM limits.
+                    force_final_response = True
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "You now have enough tool results for this question. Do NOT call "
+                                "any more tools. Synthesize ONLY the evidence provided above into "
+                                "the required observation JSON."
+                            ),
+                        }
+                    )
 
                 if stop_region:
                     break
