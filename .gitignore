@@ -10,6 +10,6 @@ venv/
 .venv/
 .coverage
 htmlcov/
-client/coverage/
-client/playwright-report/
-client/test-results/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
