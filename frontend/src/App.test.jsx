@@ -130,11 +130,11 @@ describe("App multi-page routing and user workflows", () => {
 
     render(<App />);
 
-    await waitFor(() =>
-      expect(screen.getByText("Sign In to Terravyn")).toBeInTheDocument()
-    );
-    expect(window.location.pathname).toBe("/login");
-    expect(window.location.search).toContain("next=%2Fdashboard");
+    await waitFor(() => {
+      expect(screen.getByText("Sign In to Terravyn")).toBeInTheDocument();
+      expect(window.location.pathname).toBe("/login");
+      expect(window.location.search).toContain("next=%2Fdashboard");
+    });
   });
 
   it("redirects authenticated visitors away from /login to /dashboard", async () => {

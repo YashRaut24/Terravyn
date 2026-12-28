@@ -305,7 +305,7 @@ class DatabasePersistenceTests(unittest.TestCase):
         self.assertEqual(missing_traces.status_code, 404)
 
     def test_mongo_client_is_lazy_and_closed_cleanly(self):
-        from backend.models import mongo as mongo_repo
+        from backend.config import database as mongo_repo
 
         self.assertIsNone(mongo_repo._client)
         mock_client = Mock()

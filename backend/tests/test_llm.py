@@ -12,7 +12,9 @@ from backend.services.llm import (
     create_groq_client,
     is_retryable_llm_error,
 )
-from backend.services import _sanitize_analysis_error
+from backend.services.error_mapping import (
+    sanitize_analysis_error as _sanitize_analysis_error,
+)
 from backend.services.telemetry import TelemetryTracker, telemetry_context
 
 
