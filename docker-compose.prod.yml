@@ -26,5 +26,5 @@ services:
         limits:
           memory: 512M
 
-  client:
+  frontend:
     restart: always

@@ -10,8 +10,8 @@ import os
 import time
 from pathlib import Path
 
-from server.agent import run_analysis
-from server.schemas import Analysis
+from backend.services.agent import run_analysis
+from backend.models.schemas import Analysis
 
 from eval.evaluate import _measure_groundedness
 
