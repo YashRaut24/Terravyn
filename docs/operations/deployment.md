@@ -5,7 +5,7 @@ Terravyn ships ready-to-use manifests for separate **staging** and **production*
 | Component | Manifest | Host |
 | --- | --- | --- |
 | FastAPI API + Durable Worker | [`render.yaml`](../../render.yaml) | Render (Docker) |
-| React SPA Frontend | [`frontend/vercel.json`](../../frontend/vercel.json) | Vercel |
+| React SPA Frontend | [`client/vercel.json`](../../client/vercel.json) | Vercel |
 | Database / Queue / Cache | [Backup & Restore Runbook](./mongodb-atlas-backup-restore.md) | MongoDB Atlas |
 | Production Docker Compose | [`docker-compose.prod.yml`](../../docker-compose.prod.yml) | Any Docker host |
 | CI & CD Pipelines | [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), [`.github/workflows/cd.yml`](../../.github/workflows/cd.yml) | GitHub Actions |
@@ -26,7 +26,7 @@ Terravyn ships ready-to-use manifests for separate **staging** and **production*
    - Fill secrets from [`.env.staging.example`](../../.env.staging.example) or [`.env.production.example`](../../.env.production.example) (`MONGODB_URI`, `GROQ_API_KEY`, `SEARCH_API_KEY`, `CORS_ORIGINS`, `SENTRY_DSN`).
    - Confirm `https://<api-url>/health/ready` returns `200 {"status": "ok", "checks": {"mongodb": "ok"}}`.
 4. **Vercel (Frontend)**:
-   - Import the repo with **Root Directory** set to `frontend` (or leave it empty to use the root [`vercel.json`](../../vercel.json)).
+   - Import the repo with **Root Directory** set to `client` (or leave it empty to use the root [`vercel.json`](../../vercel.json)).
    - Set `VITE_API_BASE_URL=https://<api-url>` and optional `VITE_SENTRY_DSN`.
    - Deploy and copy the resulting Vercel URL into the API service's `CORS_ORIGINS`.
 

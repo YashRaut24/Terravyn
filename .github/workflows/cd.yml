@@ -65,9 +65,9 @@ jobs:
           fi
           npm install --global vercel
           if [ "$TARGET_ENV" = "production" ]; then
-            vercel deploy --prod --yes --token="$VERCEL_TOKEN" --cwd frontend
+            vercel deploy --prod --yes --token="$VERCEL_TOKEN" --cwd client
           else
-            vercel deploy --yes --token="$VERCEL_TOKEN" --cwd frontend
+            vercel deploy --yes --token="$VERCEL_TOKEN" --cwd client
           fi
 
       - name: Post-deploy readiness smoke check

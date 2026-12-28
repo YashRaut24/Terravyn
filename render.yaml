@@ -2,7 +2,7 @@ services:
   - type: web
     name: terravyn-api
     runtime: docker
-    dockerfilePath: ./backend/Dockerfile
+    dockerfilePath: ./server/Dockerfile
     dockerContext: .
     plan: starter
     healthCheckPath: /health/ready
@@ -40,9 +40,9 @@ services:
   - type: worker
     name: terravyn-worker
     runtime: docker
-    dockerfilePath: ./backend/Dockerfile
+    dockerfilePath: ./server/Dockerfile
     dockerContext: .
-    dockerCommand: python -m backend.worker
+    dockerCommand: python -m server.worker
     plan: starter
     autoDeploy: false
     envVars:

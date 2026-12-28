@@ -6,8 +6,8 @@ __pycache__
 *.py[cod]
 .env
 .env.*
-frontend
+client
 eval
 docs
-backend/tests
+server/tests
 README.md

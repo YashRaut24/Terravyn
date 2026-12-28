@@ -4,8 +4,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from statistics import mean
 
-from backend.services.grounding import CONFIDENCE_RANK
-from backend.models.schemas import Analysis
+from server.services.grounding import CONFIDENCE_RANK
+from server.models.schemas import Analysis
 
 from eval.runner import evaluate_scenario, load_scenarios, run_scenario
 

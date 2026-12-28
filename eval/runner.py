@@ -5,10 +5,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import httpx
-from backend.services.agent import run_analysis
-from backend.services.grounding import CONFIDENCE_RANK
-from backend.services.prompts import unwrap_untrusted_evidence
-from backend.models.schemas import Analysis
+from server.services.agent import run_analysis
+from server.services.grounding import CONFIDENCE_RANK
+from server.services.prompts import unwrap_untrusted_evidence
+from server.models.schemas import Analysis
 
 SCENARIOS_PATH = Path(__file__).resolve().parent / "scenarios.json"
 
@@ -258,8 +258,8 @@ def run_scenario(
 
     with (
         patch.dict(os.environ, {"GROQ_API_KEY": "eval-key", "GROQ_MODEL": "eval-model"}),
-        patch("backend.services.agent.Groq") as groq_factory,
-        patch("backend.services.agent.create_default_router") as router_factory,
+        patch("server.services.agent.Groq") as groq_factory,
+        patch("server.services.agent.create_default_router") as router_factory,
     ):
         groq_factory.return_value.chat.completions.create.side_effect = fake_create
         router_factory.return_value.list_tools.return_value = []

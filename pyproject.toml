@@ -33,13 +33,13 @@ documents = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["backend*", "eval*"]
-exclude = ["backend.tests*"]
+include = ["server*", "eval*"]
+exclude = ["server.tests*"]
 
 [tool.ruff]
 target-version = "py312"
 line-length = 100
-src = ["backend", "eval"]
+src = ["server", "eval"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
@@ -49,7 +49,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"backend/tests/**" = ["F401"]
+"server/tests/**" = ["F401"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -58,8 +58,8 @@ indent-style = "space"
 [tool.mypy]
 python_version = "3.12"
 explicit_package_bases = true
-files = ["backend", "eval"]
-exclude = ["^backend/tests/"]
+files = ["server", "eval"]
+exclude = ["^server/tests/"]
 ignore_missing_imports = true
 warn_unused_ignores = true
 warn_redundant_casts = true
@@ -68,8 +68,8 @@ disallow_untyped_defs = false
 pretty = true
 
 [tool.coverage.run]
-source = ["backend"]
-omit = ["backend/tests/*"]
+source = ["server"]
+omit = ["server/tests/*"]
 
 [tool.coverage.report]
 show_missing = true
