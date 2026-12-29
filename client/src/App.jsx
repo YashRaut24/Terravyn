@@ -19,7 +19,9 @@ import { getErrorMessage } from "./utils/errors";
 export { parseAppRoute };
 
 const LandingPage = lazy(() =>
-  import("./pages/LandingPage/LandingPage").then((mod) => ({ default: mod.LandingPage }))
+  import("./pages/LandingPage/LandingPage").then((mod) => ({
+    default: mod.LandingPage,
+  }))
 );
 const LoginPage = lazy(() =>
   import("./pages/LoginPage/LoginPage").then((mod) => ({ default: mod.LoginPage }))
@@ -33,7 +35,9 @@ const ForgotPasswordPage = lazy(() =>
   }))
 );
 const HowItWorksPage = lazy(() =>
-  import("./pages/HowItWorksPage/HowItWorksPage").then((mod) => ({ default: mod.HowItWorksPage }))
+  import("./pages/HowItWorksPage/HowItWorksPage").then((mod) => ({
+    default: mod.HowItWorksPage,
+  }))
 );
 const SharedReportPage = lazy(() =>
   import("./pages/SharedReportPage/SharedReportPage").then((mod) => ({
@@ -44,13 +48,19 @@ const LegalPage = lazy(() =>
   import("./pages/LegalPage/LegalPage").then((mod) => ({ default: mod.LegalPage }))
 );
 const NotFoundPage = lazy(() =>
-  import("./pages/NotFoundPage/NotFoundPage").then((mod) => ({ default: mod.NotFoundPage }))
+  import("./pages/NotFoundPage/NotFoundPage").then((mod) => ({
+    default: mod.NotFoundPage,
+  }))
 );
 const DashboardPage = lazy(() =>
-  import("./pages/DashboardPage/DashboardPage").then((mod) => ({ default: mod.DashboardPage }))
+  import("./pages/DashboardPage/DashboardPage").then((mod) => ({
+    default: mod.DashboardPage,
+  }))
 );
 const NewAnalysisPage = lazy(() =>
-  import("./pages/NewAnalysisPage/NewAnalysisPage").then((mod) => ({ default: mod.NewAnalysisPage }))
+  import("./pages/NewAnalysisPage/NewAnalysisPage").then((mod) => ({
+    default: mod.NewAnalysisPage,
+  }))
 );
 const AnalysisDetailPage = lazy(() =>
   import("./pages/AnalysisDetailPage/AnalysisDetailPage").then((mod) => ({
@@ -58,16 +68,24 @@ const AnalysisDetailPage = lazy(() =>
   }))
 );
 const HistoryPage = lazy(() =>
-  import("./pages/HistoryPage/HistoryPage").then((mod) => ({ default: mod.HistoryPage }))
+  import("./pages/HistoryPage/HistoryPage").then((mod) => ({
+    default: mod.HistoryPage,
+  }))
 );
 const ComparePage = lazy(() =>
-  import("./pages/ComparePage/ComparePage").then((mod) => ({ default: mod.ComparePage }))
+  import("./pages/ComparePage/ComparePage").then((mod) => ({
+    default: mod.ComparePage,
+  }))
 );
 const DocumentsPage = lazy(() =>
-  import("./pages/DocumentsPage/DocumentsPage").then((mod) => ({ default: mod.DocumentsPage }))
+  import("./pages/DocumentsPage/DocumentsPage").then((mod) => ({
+    default: mod.DocumentsPage,
+  }))
 );
 const WorkspacesPage = lazy(() =>
-  import("./pages/WorkspacesPage/WorkspacesPage").then((mod) => ({ default: mod.WorkspacesPage }))
+  import("./pages/WorkspacesPage/WorkspacesPage").then((mod) => ({
+    default: mod.WorkspacesPage,
+  }))
 );
 const ObservabilityPage = lazy(() =>
   import("./pages/ObservabilityPage/ObservabilityPage").then((mod) => ({
@@ -75,7 +93,9 @@ const ObservabilityPage = lazy(() =>
   }))
 );
 const AccountPage = lazy(() =>
-  import("./pages/AccountPage/AccountPage").then((mod) => ({ default: mod.AccountPage }))
+  import("./pages/AccountPage/AccountPage").then((mod) => ({
+    default: mod.AccountPage,
+  }))
 );
 
 function RouteFallback({ label = "Loading view..." }) {

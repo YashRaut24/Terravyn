@@ -1,15 +1,18 @@
 .approval-card--pending {
   border-color: var(--color-warn-border);
+  border-left: 4px solid var(--color-accent);
   background: var(--color-warn-bg);
 }
 
 .approval-card--approved {
   border-color: var(--color-success-border);
+  border-left: 4px solid var(--color-success-border);
   background: var(--color-success-bg);
 }
 
 .approval-card--rejected {
   border-color: var(--color-border-strong);
+  border-left: 4px solid var(--color-text-subtle);
 }
 
 .approval-header {
@@ -22,7 +25,11 @@
 
 .approval-header h2 {
   margin: 0.45rem 0 0;
-  font-size: 1.15rem;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  color: var(--color-text-strong);
 }
 
 .hitl-header-actions {
@@ -37,7 +44,7 @@
   grid-template-columns: 220px 1fr auto;
   align-items: end;
   gap: 0.85rem;
-  margin-top: 1rem;
+  margin-top: 1.05rem;
 }
 
 .hitl-decision-buttons {
@@ -47,30 +54,32 @@
 }
 
 .btn-approve {
-  padding: 0.65rem 1.2rem;
-  border: none;
+  padding: 0.6rem 1.15rem;
+  border: 1px solid #164e36;
   border-radius: var(--radius-md);
-  background: #15803d;
-  color: #ffffff;
+  background: #1f6b4a;
+  color: #f6f4ef;
   font: inherit;
-  font-size: 0.92rem;
-  font-weight: 700;
+  font-size: 0.88rem;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 140ms var(--ease-ui);
 }
 
 .btn-approve:hover:not(:disabled) {
-  background: #166534;
+  background: #164e36;
 }
 
 .btn-approve:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
 .approval-note {
   margin: 0.75rem 0 0;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
+  font-weight: 500;
   color: var(--color-success-text);
 }
 
@@ -80,12 +89,12 @@
 
 .rbac-notice {
   margin: 0.75rem 0 0;
-  padding: 0.55rem 0.75rem;
+  padding: 0.55rem 0.8rem;
   border-radius: var(--radius-md);
-  background: var(--color-surface-subtle);
+  background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
   color: var(--color-text-muted);
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   font-weight: 500;
 }
 

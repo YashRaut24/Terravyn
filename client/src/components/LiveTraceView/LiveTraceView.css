@@ -8,7 +8,9 @@
 
 .trace-header h2 {
   margin: 0;
-  font-size: 1.15rem;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 500;
 }
 
 .trace-header-actions {
@@ -18,27 +20,32 @@
 }
 
 .stream-pill {
-  padding: 0.3rem 0.7rem;
-  border-radius: var(--radius-pill);
-  font-size: 0.8rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
   font-weight: 600;
-  background: var(--color-border);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
   color: var(--color-text-secondary);
   white-space: nowrap;
 }
 
 .stream-pill--streaming {
   background: var(--color-primary-soft);
+  border-color: var(--color-primary-border);
   color: var(--color-primary-text);
 }
 
 .stream-pill--reconnecting {
   background: var(--color-warn-bg);
+  border-color: var(--color-warn-border);
   color: var(--color-warn-text);
 }
 
 .stream-pill--error {
   background: var(--color-error-bg);
+  border-color: var(--color-error-border);
   color: var(--color-error-text);
 }
 
@@ -49,14 +56,14 @@
   flex-wrap: wrap;
   gap: 0.75rem;
   margin-top: 1rem;
-  padding-bottom: 0.75rem;
+  padding-bottom: 0.85rem;
   border-bottom: 1px solid var(--color-border);
 }
 
 .region-filter {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.45rem;
 }
 
 .region-filter select {
@@ -64,9 +71,9 @@
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   background: var(--color-surface);
-  color: var(--color-text);
+  color: var(--color-text-strong);
 }
 
 .trace-empty {
@@ -83,8 +90,9 @@
 }
 
 .trace-item {
-  padding: 0.75rem 0.9rem;
+  padding: 0.85rem 1rem;
   border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   background: var(--color-surface-muted);
 }
@@ -105,37 +113,50 @@
 }
 
 .trace-seq {
-  font-size: 0.78rem;
-  font-weight: 700;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
   color: var(--color-text-subtle);
 }
 
 .trace-kind {
-  padding: 0.15rem 0.5rem;
-  border-radius: var(--radius-pill);
-  font-size: 0.75rem;
-  font-weight: 700;
+  padding: 0.14rem 0.46rem;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
   text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .trace-kind--plan {
-  background: #dbeafe;
-  color: #1e40af;
+  background: #e4eef5;
+  color: #1f4f6f;
 }
 
 .trace-kind--action {
-  background: #ede9fe;
-  color: #5b21b6;
+  background: #ece8f4;
+  color: #49386b;
 }
 
 .trace-kind--observation {
-  background: #ccfbf1;
-  color: #115e59;
+  background: var(--color-primary-soft);
+  color: var(--color-primary-text);
 }
 
 .trace-kind--decision {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+}
+
+[data-theme="dark"] .trace-kind--plan {
+  background: #172733;
+  color: #8bc2e6;
+}
+
+[data-theme="dark"] .trace-kind--action {
+  background: #241d33;
+  color: #c2b0e6;
 }
 
 .trace-stage {
@@ -145,22 +166,25 @@
 }
 
 .trace-meta-tag {
-  padding: 0.1rem 0.45rem;
+  padding: 0.12rem 0.46rem;
   border-radius: var(--radius-sm);
-  background: var(--color-surface-subtle);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   color: var(--color-text-secondary);
-  font-size: 0.75rem;
+  font-size: 0.74rem;
 }
 
 .trace-time {
-  font-size: 0.78rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
   color: var(--color-text-subtle);
   white-space: nowrap;
 }
 
 .trace-summary {
-  margin: 0.45rem 0 0;
-  font-size: 0.92rem;
+  margin: 0.48rem 0 0;
+  font-size: 0.91rem;
+  line-height: 1.5;
   color: var(--color-text-strong);
 }
 
@@ -177,8 +201,8 @@
 }
 
 .trace-friendly-details {
-  margin-top: 0.5rem;
-  padding: 0.85rem 1rem;
+  margin-top: 0.55rem;
+  padding: 0.9rem 1rem;
   border-radius: var(--radius-md);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -194,7 +218,7 @@
 }
 
 .trace-stat-card {
-  padding: 0.55rem 0.7rem;
+  padding: 0.58rem 0.75rem;
   border-radius: var(--radius-sm);
   background: var(--color-surface-muted);
   border: 1px solid var(--color-border);
@@ -204,10 +228,11 @@
 }
 
 .trace-stat-label {
-  font-size: 0.72rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.05em;
   color: var(--color-text-subtle);
 }
 
@@ -227,22 +252,23 @@
 .trace-progress-head {
   display: flex;
   justify-content: space-between;
-  font-size: 0.82rem;
-  font-weight: 600;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 500;
   color: var(--color-text-secondary);
 }
 
 .trace-progress-bar {
   width: 100%;
-  height: 0.45rem;
-  border-radius: var(--radius-pill);
+  height: 0.38rem;
+  border-radius: 2px;
   background: var(--color-border);
   overflow: hidden;
 }
 
 .trace-progress-fill {
   height: 100%;
-  border-radius: var(--radius-pill);
+  border-radius: 2px;
   background: var(--color-primary);
 }
 
@@ -262,7 +288,7 @@
 }
 
 .trace-source-card {
-  padding: 0.5rem 0.65rem;
+  padding: 0.55rem 0.72rem;
   border-radius: var(--radius-sm);
   background: var(--color-surface-muted);
   border: 1px solid var(--color-border);
@@ -286,14 +312,14 @@
   margin: 0;
   font-size: 0.8rem;
   color: var(--color-text-muted);
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .trace-detail-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem 0.6rem;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   line-height: 1.45;
 }
 
@@ -334,11 +360,11 @@
 }
 
 .trace-chip {
-  padding: 0.18rem 0.5rem;
-  border-radius: var(--radius-pill);
+  padding: 0.16rem 0.48rem;
+  border-radius: var(--radius-sm);
   background: var(--color-surface-subtle);
   border: 1px solid var(--color-border);
   color: var(--color-text-secondary);
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 500;
 }

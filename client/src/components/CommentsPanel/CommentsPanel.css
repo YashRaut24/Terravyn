@@ -7,17 +7,20 @@
 
 .comments-header-title h3 {
   margin: 0;
-  font-size: 1.08rem;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 500;
 }
 
 .ws-status-pill {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.18rem 0.58rem;
-  border-radius: var(--radius-pill);
-  font-size: 0.75rem;
-  font-weight: 600;
+  padding: 0.18rem 0.52rem;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 500;
   background: var(--color-surface-subtle);
   color: var(--color-text-muted);
   border: 1px solid var(--color-border-strong);
@@ -36,9 +39,9 @@
 }
 
 .ws-dot {
-  width: 0.48rem;
-  height: 0.48rem;
-  border-radius: var(--radius-pill);
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
   background: currentColor;
 }
 
@@ -53,10 +56,10 @@
   padding: 0.4rem 0.65rem;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
-  background: var(--color-surface-muted);
-  color: var(--color-text);
+  background: var(--color-surface);
+  color: var(--color-text-strong);
   font: inherit;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
 }
 
 .comments-list {
@@ -75,9 +78,9 @@
 
 .comment-item {
   max-width: min(82%, 620px);
-  padding: 0.65rem 0.85rem;
+  padding: 0.68rem 0.9rem;
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-sm);
+  border-radius: var(--radius-md) var(--radius-md) var(--radius-md) 2px;
   background: var(--color-surface);
   align-self: flex-start;
 }
@@ -86,7 +89,7 @@
   align-self: flex-end;
   border-color: var(--color-primary-border);
   background: var(--color-primary-soft);
-  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
+  border-radius: var(--radius-md) var(--radius-md) 2px var(--radius-md);
 }
 
 .comment-head {
@@ -95,7 +98,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
 }
 
 .comment-author {
@@ -107,7 +110,8 @@
 
 .comment-body {
   margin: 0.35rem 0 0;
-  font-size: 0.92rem;
+  font-size: 0.91rem;
+  line-height: 1.5;
   color: var(--color-text-strong);
   white-space: pre-wrap;
   word-break: break-word;
@@ -115,9 +119,10 @@
 
 .typing-indicator {
   margin: var(--space-2) 0 0;
-  font-size: 0.8rem;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
   font-style: italic;
-  color: var(--color-text-muted);
+  color: var(--color-text-subtle);
 }
 
 .comment-form {

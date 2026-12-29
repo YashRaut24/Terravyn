@@ -8,7 +8,9 @@
 
 .score-header h2 {
   margin: 0;
-  font-size: 1.15rem;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 500;
 }
 
 .score-header-actions {
@@ -19,8 +21,9 @@
 
 .weights-panel {
   margin-top: var(--space-4);
-  padding: 0.95rem 1rem;
+  padding: 1rem 1.15rem;
   border: 1px solid var(--color-primary-border);
+  border-left: 3px solid var(--color-primary);
   border-radius: var(--radius-md);
   background: var(--color-surface-muted);
   display: flex;
@@ -44,12 +47,14 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.85rem;
+  font-size: 0.83rem;
   font-weight: 600;
   color: var(--color-text-secondary);
 }
 
 .weight-pct-value {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
   font-variant-numeric: tabular-nums;
   color: var(--color-primary-text);
 }
@@ -74,7 +79,7 @@
 }
 
 .score-table-wrap {
-  margin-top: 1rem;
+  margin-top: 1.1rem;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -82,25 +87,27 @@
 .score-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.9rem;
+  font-size: 0.89rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .score-table th,
 .score-table td {
-  padding: 0.65rem 0.75rem;
+  padding: 0.72rem 0.85rem;
   border-bottom: 1px solid var(--color-border);
   text-align: left;
   vertical-align: middle;
 }
 
 .score-table thead th {
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-border-strong);
+  border-bottom: 1px solid var(--color-border-strong);
   background: var(--color-surface-muted);
   vertical-align: top;
 }
 
 .score-col-metric {
-  min-width: 180px;
+  min-width: 185px;
 }
 
 .score-col-leader {
@@ -115,19 +122,23 @@
 }
 
 .score-rank {
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--color-text-subtle);
 }
 
 .score-region-name {
-  font-weight: 700;
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+  font-weight: 500;
   color: var(--color-text-strong);
 }
 
 .score-row-overall th,
 .score-row-overall td {
   background: var(--color-surface-muted);
+  font-weight: 600;
 }
 
 .score-row-overall .score-col-leader {
@@ -138,26 +149,29 @@
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
 }
 
 .score-bar {
   width: 100%;
-  height: 0.45rem;
-  border-radius: var(--radius-pill);
+  height: 0.38rem;
+  border-radius: 2px;
   background: var(--color-border);
   overflow: hidden;
 }
 
 .score-bar-fill {
   height: 100%;
-  border-radius: var(--radius-pill);
+  border-radius: 2px;
   background: var(--color-primary);
 }
 
 .score-weight,
 .score-weighted-sub {
+  font-family: var(--font-mono);
   font-weight: 400;
-  font-size: 0.8rem;
+  font-size: 0.74rem;
   color: var(--color-text-subtle);
 }
 
@@ -166,24 +180,31 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
 }
 
 .topic-leader-pill {
-  padding: 0.1rem 0.45rem;
-  border-radius: var(--radius-pill);
-  font-size: 0.7rem;
-  font-weight: 700;
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  text-transform: uppercase;
   background: var(--color-success-bg);
+  border: 1px solid var(--color-success-border);
   color: var(--color-success-text);
 }
 
 .gap-count--warn {
-  font-weight: 700;
+  font-family: var(--font-mono);
+  font-weight: 600;
   color: var(--color-warn-text);
 }
 
 .gap-count--ok {
-  font-weight: 700;
+  font-family: var(--font-mono);
+  font-weight: 600;
   color: var(--color-success-text);
 }
 
@@ -191,39 +212,46 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 1rem;
-  margin-top: 1.25rem;
-  padding-top: 1rem;
+  margin-top: 1.35rem;
+  padding-top: 1.15rem;
   border-top: 1px solid var(--color-border);
 }
 
 .rationale-card {
-  padding: 0.9rem;
+  padding: 1rem 1.05rem;
   border: 1px solid var(--color-border);
+  border-top: 2px solid var(--color-primary);
   border-radius: var(--radius-md);
   background: var(--color-surface-muted);
 }
 
 .rationale-card h3 {
   margin: 0;
-  font-size: 1rem;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 500;
 }
 
 .rationale-list {
   margin: 0.75rem 0 0;
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.7rem;
 }
 
 .rationale-item dt {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
   font-weight: 600;
-  font-size: 0.85rem;
-  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-text-subtle);
 }
 
 .rationale-item dd {
-  margin: 0.2rem 0 0;
+  margin: 0.22rem 0 0;
   font-size: 0.85rem;
+  line-height: 1.5;
   color: var(--color-text-muted);
 }
 
@@ -235,16 +263,18 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
-  margin-top: 0.35rem;
+  margin-top: 0.4rem;
 }
 
 .citation-chip {
   display: inline-block;
-  padding: 0.2rem 0.45rem;
+  padding: 0.16rem 0.45rem;
   border-radius: var(--radius-sm);
-  background: var(--color-surface-subtle);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   color: var(--color-text-secondary);
-  font-size: 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
 }
 
 @media (min-width: 641px) and (max-width: 1024px) {

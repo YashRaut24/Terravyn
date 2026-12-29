@@ -4,12 +4,13 @@
 }
 
 .shared-report-banner {
-  background: linear-gradient(
-    180deg,
-    var(--color-surface) 0%,
-    var(--color-primary-soft) 100%
-  );
-  border-color: var(--color-primary-border);
+  background-color: var(--color-surface-muted);
+  background-image:
+    linear-gradient(to right, var(--color-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--color-grid-line) 1px, transparent 1px);
+  background-size: 32px 32px;
+  border-color: var(--color-border-strong);
+  border-top: 3px solid var(--color-primary);
 }
 
 .shared-report-top {
@@ -22,7 +23,9 @@
 
 .shared-report-top h2 {
   margin: var(--space-2) 0 0;
-  font-size: 1.25rem;
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 500;
 }
 
 .shared-report-title-row {

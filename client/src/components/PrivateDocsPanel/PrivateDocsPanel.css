@@ -13,8 +13,9 @@
 
 .private-docs-panel {
   margin-top: var(--space-3);
-  padding: 0.9rem 1rem;
+  padding: 1rem 1.1rem;
   border: 1px solid var(--color-border-strong);
+  border-left: 3px solid var(--color-primary);
   border-radius: var(--radius-md);
   background: var(--color-surface-muted);
   display: flex;
@@ -55,7 +56,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
-  padding: 0.5rem 0.65rem;
+  padding: 0.55rem 0.72rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
@@ -72,8 +73,12 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: 0.88rem;
+  font-size: 0.87rem;
   cursor: pointer;
+}
+
+.private-doc-check input {
+  accent-color: var(--color-primary);
 }
 
 .private-docs-results {
@@ -84,8 +89,9 @@
 }
 
 .private-doc-hit {
-  padding: 0.55rem 0.7rem;
+  padding: 0.6rem 0.78rem;
   border: 1px solid var(--color-border);
+  border-left: 2px solid var(--color-accent);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
 }
@@ -95,5 +101,6 @@
   justify-content: space-between;
   align-items: center;
   gap: var(--space-2);
-  font-size: 0.82rem;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
 }

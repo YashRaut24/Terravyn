@@ -14,13 +14,19 @@
 
 .compare-selectors select {
   width: 100%;
-  padding: 0.55rem 0.7rem;
+  padding: 0.56rem 0.72rem;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   background: var(--color-surface);
-  color: var(--color-text);
+  color: var(--color-text-strong);
   font: inherit;
   font-size: 0.9rem;
+}
+
+.compare-selectors select:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: var(--focus-ring);
 }
 
 .compare-summary-grid {
@@ -33,7 +39,9 @@
 
 .compare-topic-section h3 {
   margin: 0 0 var(--space-2);
-  font-size: 1rem;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 500;
   color: var(--color-text-strong);
 }
 
